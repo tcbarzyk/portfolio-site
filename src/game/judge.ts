@@ -12,8 +12,6 @@ export interface TimedNote {
   lane: number;
   /** Size of the reaction when hit, 0 to 1. */
   power?: number;
-  /** Light color as an "r, g, b" string. */
-  color?: string;
   /** Grade of the press; null until the note is hit or missed. */
   grade: Grade | null;
   /** Present on hold notes only. */

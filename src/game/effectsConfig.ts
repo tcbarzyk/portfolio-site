@@ -67,11 +67,36 @@ export const EFFECTS = {
     fadeIn: 0.12,
   },
 
-  /** Expanding circle around the ring. */
-  ringFlash: {
-    duration: 0.22,
-    growth: [6, 18] as Range,
-    width: 2,
+  /** A struck note flashing, stretching wide and thinning away over its pad. */
+  snap: {
+    duration: [0.18, 0.26] as Range,
+    /** Extra width gained, as a share of the note width. */
+    stretch: [0.6, 1] as Range,
+    /** Thickness at the moment of impact, relative to a note. */
+    swell: 1.7,
+    glow: 26,
+    /** Stretch and brightness of a good hit relative to a perfect one. */
+    goodScale: 0.65,
+  },
+
+  /** A soft beam above the pad, on perfect hits only. */
+  pillar: {
+    duration: [0.26, 0.44] as Range,
+    /** Share of the window height. */
+    height: [0.28, 0.6] as Range,
+    alpha: [0.16, 0.4] as Range,
+  },
+
+  /** The raised blocks notes are drawn as. */
+  note: {
+    height: 10,
+  },
+
+  /** Hit targets that sink when pressed and spring back. */
+  pad: {
+    height: 10,
+    stiffness: 700,
+    damping: 24,
   },
 };
 
@@ -108,6 +133,14 @@ export const SIZE = {
  * out on each side, then two out. Add or remove values to widen or narrow lanes.
  */
 export const LANE_SHADING = [0.75, 0.55, 0.35];
+
+/** How strongly a song's theme colors the field at rest. */
+export const COLOR = {
+  /** Lane lines take their lane's color, at this share of the usual brightness. */
+  laneBrightness: 0.65,
+  /** Haze at the far end. Sizes are shares of the window. */
+  horizon: { alpha: 0.3, width: 0.65, height: 0.45 },
+};
 
 export function byPower([weak, strong]: Range, power: number): number {
   return weak + (strong - weak) * power;

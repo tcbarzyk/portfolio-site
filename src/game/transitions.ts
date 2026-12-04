@@ -1,5 +1,6 @@
 import type { LineRenderer } from '../lines/LineRenderer';
-import { LANE_SHADING, SIZE, VIEW } from './effectsConfig';
+import type { Theme } from './chart';
+import { COLOR, LANE_SHADING, SIZE, VIEW } from './effectsConfig';
 
 /** Hit line position, as a fraction of the height below the center. */
 export const HIT_ANCHOR = 0.32;
@@ -45,7 +46,10 @@ export function fieldLayout(numLines: number, width: number, height: number): Fi
  * Title screen to playing field. Resolves false if another animation took over
  * before this one finished.
  */
-export async function enterField(lines: LineRenderer, container: HTMLElement): Promise<boolean> {
+export async function enterField(lines: LineRenderer, container: HTMLElement, theme: Theme): Promise<boolean> {
+  const { laneBrightness, horizon } = COLOR;
+  lines.palette = { lanes: theme.lanes, laneBrightness, horizon: { ...horizon, color: theme.accent } };
+  container.style.setProperty('--field-background', `rgb(${theme.background})`);
   // Let the title fade away on its own first
   if (!(await lines.animateTo({}, 0.45))) return false;
 

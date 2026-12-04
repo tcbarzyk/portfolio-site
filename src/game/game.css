@@ -3,7 +3,7 @@
 }
 
 .hero-container.dark {
-  background-color: #0b0c10;
+  background-color: var(--field-background, #0b0c10);
 }
 
 .game {
@@ -51,6 +51,9 @@
   text-align: right;
   font-size: calc(2.25rem * var(--unit));
   font-variant-numeric: tabular-nums;
+  color: rgb(var(--accent));
+  /* Lifts the accent so it stays readable on the dark background */
+  filter: brightness(1.2);
 }
 
 .game-stats [data-hud='combo'] {
@@ -75,7 +78,9 @@
   text-align: center;
   white-space: pre-line;
   line-height: 1.8;
-  text-shadow: 0 0 8px #0b0c10, 0 0 8px #0b0c10;
+  text-shadow:
+    0 0 8px var(--field-background, #0b0c10),
+    0 0 8px var(--field-background, #0b0c10);
 }
 
 .game-offset {

@@ -11,12 +11,20 @@ export interface Note {
   power?: number;
 }
 
+/** A song's colors, each as an "r, g, b" string. Avoid red, which marks misses. */
+export interface Theme {
+  /** One color per lane, left to right. */
+  lanes: [string, string, string, string];
+  /** The horizon glow and score. */
+  accent: string;
+  background: string;
+}
+
 export interface Chart {
   audio: string;
   bpm: number;
   beatsPerBar: number;
-  /** Light colors for this song, as "r, g, b" strings. Each note gets one at random. */
-  colors: string[];
+  theme: Theme;
   /** Seconds into the audio file where beat 0 falls. */
   offset: number;
   /** The song stops at this beat. */
@@ -34,12 +42,6 @@ export function notePower(chart: Chart, note: Note): number {
   return note.beat % chart.beatsPerBar === 0 ? EFFECTS.power.downbeat : EFFECTS.power.beat;
 }
 
-/** Choose one of the song's colors, avoiding an immediate repeat. */
-export function pickColor(colors: string[], previous?: string, random = Math.random): string {
-  const choices = colors.length > 1 ? colors.filter((color) => color !== previous) : colors;
-  return choices[Math.floor(random() * choices.length)];
-}
-
 /** Place a repeating lane pattern, one note every `step` beats. `null` is a rest. */
 function phrase(startBeat: number, step: number, lanes: (number | null)[]): Note[] {
   return lanes.flatMap((lane, i) => (lane === null ? [] : [{ beat: startBeat + i * step, lane }]));
@@ -49,12 +51,17 @@ export const prototypeChart: Chart = {
   audio: '/music/metronome-100bpm.mp3',
   bpm: 100,
   beatsPerBar: 4,
-  colors: [
-    '103, 232, 249', // cyan
-    '167, 139, 250', // violet
-    '244, 114, 182', // pink
-    '252, 211, 77', // amber
-  ],
+  // Aurora
+  theme: {
+    lanes: [
+      '94, 234, 212', // teal
+      '103, 232, 249', // cyan
+      '147, 197, 253', // blue
+      '167, 139, 250', // violet
+    ],
+    accent: '129, 140, 248',
+    background: '10, 12, 20',
+  },
   offset: 0.023,
   endBeat: 30,
   notes: [

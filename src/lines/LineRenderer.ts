@@ -51,6 +51,16 @@ export interface ScreenPoint {
   scale: number;
 }
 
+/** Colors that phase in along with the lane emphasis. Colors are "r, g, b" strings. */
+export interface Palette {
+  /** One per lane, in the order given to `setLanes`. */
+  lanes: string[];
+  /** Brightness of colored lane lines relative to uncolored ones. */
+  laneBrightness: number;
+  /** A haze at the top of the screen. Sizes are shares of the canvas. */
+  horizon: { color: string; alpha: number; width: number; height: number };
+}
+
 export class LineRenderer {
   readonly numLines: number;
   /** Short-lived reactions drawn on top of the resting shape. */
@@ -80,6 +90,7 @@ export class LineRenderer {
   private lanes: number[] = [];
   /** Brightness of a lane's lines, from its center line outward. */
   laneShading = [1];
+  palette: Palette | null = null;
   /** Row that perspective leaves in place, as a fraction of the height below the middle. */
   pivot = 0;
   /** Multiplier for line widths, phased in along with the lane emphasis. */
@@ -237,11 +248,16 @@ export class LineRenderer {
     // The lines around a lane dim along with its center line
     const dimming = this.ripples.brightness(distance < this.laneShading.length ? lane : lineIndex);
     const alpha = (evenAlpha + (emphasized - evenAlpha) * emphasis) * dimming;
-    const rgb = this.color
+    let rgb = this.color
       .split(',')
       .map(Number)
-      .map((channel, i) => Math.round(channel + (DARK_COLOR[i] - channel) * dark));
-    return { rgb: rgb.join(', '), alpha };
+      .map((channel, i) => channel + (DARK_COLOR[i] - channel) * dark);
+    const tint = distance < this.laneShading.length ? this.palette?.lanes[this.lanes.indexOf(lane)] : undefined;
+    if (!tint) return { rgb: rgb.map(Math.round).join(', '), alpha };
+    const target = tint.split(',').map(Number);
+    rgb = rgb.map((channel, i) => channel + (target[i] - channel) * emphasis);
+    const brightness = 1 + (this.palette!.laneBrightness - 1) * emphasis;
+    return { rgb: rgb.map(Math.round).join(', '), alpha: alpha * brightness };
   }
 
   private nearestLane(lineIndex: number): { lane: number; distance: number } {
@@ -258,6 +274,7 @@ export class LineRenderer {
     const { ctx, width, height, pixelRatio } = this;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.clearRect(0, 0, width, height);
+    this.drawHorizon();
 
     for (let i = 0; i < this.numLines; i++) {
       const { rgb, alpha } = this.lineColor(i);
@@ -265,6 +282,25 @@ export class LineRenderer {
     }
 
     if (lights) this.renderLights();
+  }
+
+  private drawHorizon(): void {
+    const { ctx, width, height } = this;
+    const horizon = this.palette?.horizon;
+    const alpha = (horizon?.alpha ?? 0) * this.pose.emphasis;
+    if (!horizon || alpha === 0) return;
+    this.overlayContext();
+    ctx.save();
+    // A circular gradient squashed into a wide ellipse centered on the top edge
+    ctx.translate(width / 2, 0);
+    ctx.scale(width * horizon.width, height * horizon.height);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    glow.addColorStop(0, `rgba(${horizon.color}, ${alpha})`);
+    glow.addColorStop(0.45, `rgba(${horizon.color}, ${alpha * 0.4})`);
+    glow.addColorStop(1, `rgba(${horizon.color}, 0)`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(-1, 0, 2, 1);
+    ctx.restore();
   }
 
   /** Draw the lit lines of any active ripples. */

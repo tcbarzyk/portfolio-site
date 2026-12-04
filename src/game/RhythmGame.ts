@@ -1,9 +1,10 @@
 import type { LineRenderer } from '../lines/LineRenderer';
-import { beatToSeconds, notePower, pickColor, type Chart } from './chart';
+import { beatToSeconds, notePower, type Chart } from './chart';
 import { byPower, EFFECTS, SIZE, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
+import { HitBursts, PadSpring } from './HitBursts';
 import { Judge, type Grade, type TimedNote } from './judge';
-import { roundedPolygon } from './shapes';
+import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { SongPlayer } from './SongPlayer';
 import { enterField, fieldLayout, HIT_ANCHOR, leaveField, type Field } from './transitions';
 import './game.css';
@@ -49,7 +50,8 @@ export class RhythmGame {
   private readonly held = new Set<number>();
   /** Lane each active mouse button or finger is pressing. */
   private readonly pointers = new Map<number, number>();
-  private readonly flashes: { lane: number; color: string; power: number; age: number }[] = [];
+  private readonly bursts = new HitBursts();
+  private readonly pads = LANE_CODES.map(() => new PadSpring());
 
   constructor(private readonly options: RhythmGameOptions) {
     this.player = new SongPlayer(options.context);
@@ -83,6 +85,7 @@ export class RhythmGame {
     const { container, lines } = this.options;
     const { signal } = this.abort;
 
+    this.root.style.setProperty('--accent', this.options.chart.theme.accent);
     container.append(this.root);
     lines.stop();
 
@@ -103,7 +106,7 @@ export class RhythmGame {
 
     // Load during the intro so the song is ready when the field is
     const loading = this.load();
-    if (!(await enterField(lines, container)) || signal.aborted) return;
+    if (!(await enterField(lines, container, this.options.chart.theme)) || signal.aborted) return;
     this.applyField();
     this.ready = true;
     this.root.classList.add('ready');
@@ -153,13 +156,8 @@ export class RhythmGame {
         return timed;
       })
       .sort((a, b) => a.time - b.time);
-    // Colors go in playing order, and notes that start together share one
-    notes.forEach((note, i) => {
-      const previous = notes[i - 1];
-      note.color = previous?.time === note.time ? previous.color : pickColor(chart.colors, previous?.color);
-    });
     this.judge = new Judge(notes);
-    this.flashes.length = 0;
+    this.bursts.clear();
     this.options.lines.ripples.clear();
     this.playing = true;
     this.restartButton.hidden = true;
@@ -192,6 +190,7 @@ export class RhythmGame {
 
   private press(lane: number, timestamp: number): void {
     this.held.add(lane);
+    this.pads[lane].strike();
     if (!this.playing) return;
     const hit = this.judge.press(lane, this.songTime(timestamp));
     if (!hit) return;
@@ -221,10 +220,11 @@ export class RhythmGame {
     this.pointers.clear();
   };
 
-  /** Pluck the lane's line and flash its ring. */
+  /** Pluck the lane's line and burst the note over its pad. */
   private react(note: TimedNote, grade: 'perfect' | 'good'): void {
     const { lines } = this.options;
-    const { power = 1, color = this.options.chart.colors[0] } = note;
+    const { power = 1 } = note;
+    const color = this.laneColor(note.lane);
     const line = this.field.lanes[note.lane];
     const impulse = hitImpulse({ line, origin: this.hitAlong(), grade, power, color });
     if (impulse.pluck) {
@@ -232,7 +232,11 @@ export class RhythmGame {
       impulse.pluck.reach *= this.field.unit;
     }
     lines.ripples.add(impulse);
-    this.flashes.push({ lane: note.lane, color, power, age: 0 });
+    this.bursts.add(note.lane, color, power, grade);
+  }
+
+  private laneColor(lane: number): string {
+    return this.options.chart.theme.lanes[lane];
   }
 
   private dimLane(lane: number): void {
@@ -242,10 +246,10 @@ export class RhythmGame {
 
   /** Keep exactly the lanes with a hold in progress lit. */
   private lightHolds(): void {
-    const { lines, chart } = this.options;
+    const { lines } = this.options;
     this.field.lanes.forEach((line, lane) => {
       const note = this.judge.notes.find((n) => n.lane === lane && n.hold?.state === 'holding');
-      if (note) lines.ripples.hold(line, holdGlow(note.color ?? chart.colors[0]));
+      if (note) lines.ripples.hold(line, holdGlow(this.laneColor(lane)));
       else lines.ripples.release(line);
     });
   }
@@ -319,6 +323,7 @@ export class RhythmGame {
     if (!this.ready) return;
     const { lines } = this.options;
     const field = this.applyField();
+    this.bursts.clear();
     lines.setLanes(field.lanes);
     lines.widthScale = field.unit;
     // Effects are tied to line numbers, which may have just changed lanes
@@ -372,7 +377,74 @@ export class RhythmGame {
     this.frameId = requestAnimationFrame(this.tick);
   };
 
+  /** Beams rising from struck pads, drawn beneath the pads and notes. */
+  private drawPillars(ctx: CanvasRenderingContext2D, height: number): void {
+    const { unit, laneGap } = this.field;
+    ctx.save();
+    // Adds light to whatever is behind instead of painting over it
+    ctx.globalCompositeOperation = 'lighter';
+    for (const { lane, color, age, pillar } of this.bursts.active) {
+      if (!pillar || age >= pillar.duration) continue;
+      const progress = age / pillar.duration;
+      const { x, y } = this.target(lane);
+      const bottom = y - EFFECTS.pad.height * unit;
+      // Shoots up quickly, then lingers while it fades
+      const top = bottom - height * pillar.height * (1 - (1 - progress) ** 3);
+      const gradient = ctx.createLinearGradient(0, bottom, 0, top);
+      gradient.addColorStop(0, `rgba(${color}, ${pillar.alpha * (1 - progress)})`);
+      gradient.addColorStop(1, `rgba(${color}, 0)`);
+      ctx.fillStyle = gradient;
+      // Two nested shapes give the beam a soft edge
+      for (const share of [SIZE.targetWidth, SIZE.targetWidth * 0.55]) {
+        const half = (laneGap * share) / 2;
+        ctx.beginPath();
+        ctx.moveTo(x - half, bottom);
+        ctx.lineTo(x - half * 0.8, top);
+        ctx.lineTo(x + half * 0.8, top);
+        ctx.lineTo(x + half, bottom);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Struck notes flashing and stretching away over their pads. */
+  private drawSnaps(
+    ctx: CanvasRenderingContext2D,
+    noteWidth: number,
+    atPad: (lane: number, width: number, thickness: number) => { x: number; y: number; scale: number }[],
+  ): void {
+    const { unit } = this.field;
+    const lift = EFFECTS.note.height * unit;
+    ctx.save();
+    for (const { lane, color, age, snap } of this.bursts.active) {
+      if (age >= snap.duration) continue;
+      const progress = age / snap.duration;
+      const eased = 1 - (1 - progress) ** 3;
+      // Swells on impact, then collapses to a sliver as it spreads
+      const thickness = EFFECTS.snap.swell * (1 - 0.92 * eased);
+      const corners = atPad(lane, noteWidth * (1 + snap.stretch * eased), thickness);
+      roundedPolygon(
+        ctx,
+        corners.map((p) => ({ x: p.x, y: p.y - lift })),
+        SIZE.cornerRadius * unit,
+      );
+      ctx.globalAlpha = snap.alpha * (1 - progress ** 2) * this.overlayAlpha;
+      ctx.shadowColor = `rgb(${color})`;
+      ctx.shadowBlur = EFFECTS.snap.glow * unit;
+      // Starts white-hot and settles into the lane's color
+      ctx.fillStyle = shade(color, 1 - progress);
+      ctx.fill();
+      // A second pass deepens the glow
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private draw(time: number, dt: number, height: number): void {
+    this.bursts.update(dt);
+    this.pads.forEach((pad, lane) => pad.update(dt, this.held.has(lane)));
+
     const { lines } = this.options;
     const ctx = lines.overlayContext();
     const { lanes, laneGap, unit } = this.field;
@@ -386,17 +458,23 @@ export class RhythmGame {
     const targetDepth = SIZE.targetDepth * unit;
     const radius = SIZE.cornerRadius * unit;
 
-    /** A rounded rectangle lying on a lane, so it takes on the field's perspective. */
-    const slab = (lane: number, from: number, to: number, width: number) => {
+    /** The corners of a rectangle lying on a lane, so it takes on the field's perspective. */
+    const footprint = (lane: number, from: number, to: number, width: number) => {
       const corner = (along: number, side: number) => {
         const point = lines.pointOnLine(lanes[lane], along);
         return lines.toScreen({ x: point.x, y: point.y + (side * width) / 2 });
       };
-      const corners = [corner(from, -1), corner(to, -1), corner(to, 1), corner(from, 1)];
-      roundedPolygon(ctx, corners, radius * corners[0].scale);
+      return [corner(from, -1), corner(to, -1), corner(to, 1), corner(from, 1)];
     };
     const bar = (lane: number, along: number, width: number, depth: number) =>
-      slab(lane, along - depth / 2, along + depth / 2, width);
+      footprint(lane, along - depth / 2, along + depth / 2, width);
+    /** A flat rounded shape on the field, traced ready to fill. */
+    const slab = (corners: ReturnType<typeof footprint>) =>
+      roundedPolygon(ctx, corners, radius * corners[0].scale);
+    const block = (corners: ReturnType<typeof footprint>, lift: number, side: string, top: string) =>
+      raisedPolygon(ctx, corners, lift * corners[0].scale, radius * corners[0].scale, side, top);
+    const noteHeight = EFFECTS.note.height * unit;
+    const padHeight = (lane: number) => EFFECTS.pad.height * unit * (1 - this.pads[lane].depth);
 
     ctx.globalAlpha = this.overlayAlpha;
     ctx.textAlign = 'center';
@@ -418,59 +496,59 @@ export class RhythmGame {
       const near = alongAt(from);
       const far = Math.max(alongAt(hold.end), farEnd - noteDepth);
       if (far > bottomEdge || near < far) continue;
-      slab(lane, Math.min(near, bottomEdge), far, noteWidth * SIZE.tailWidth);
+      slab(footprint(lane, Math.min(near, bottomEdge), far, noteWidth * SIZE.tailWidth));
       ctx.fillStyle =
         note.grade === 'miss' || hold.state === 'dropped'
           ? 'rgba(255, 107, 107, 0.2)'
           : holding
-            ? `rgba(${note.color}, 0.55)`
-            : 'rgba(255, 255, 255, 0.28)';
+            ? `rgba(${this.laneColor(lane)}, 0.55)`
+            : `rgba(${this.laneColor(lane)}, 0.3)`;
       ctx.fill();
     }
 
     lines.renderLights();
     lines.overlayContext();
 
+    this.drawPillars(ctx, height);
+
     lanes.forEach((_, lane) => {
       const { x, y } = this.target(lane);
       const held = this.held.has(lane);
-      bar(lane, hitAlong, targetWidth, targetDepth);
-      ctx.fillStyle = held ? '#3a3b40' : '#0b0c10';
-      ctx.fill();
+      const lift = padHeight(lane);
+      const color = this.laneColor(lane);
+      block(bar(lane, hitAlong, targetWidth, targetDepth), lift, shade(color, -0.7), shade(color, held ? -0.55 : -0.88));
       ctx.lineWidth = 2 * unit;
-      ctx.strokeStyle = held ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
+      ctx.strokeStyle = held ? shade(color, 0.4) : `rgba(${color}, 0.7)`;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-      ctx.fillText(LANE_LABELS[lane], x, y + unit);
+      ctx.fillStyle = held ? '#ffffff' : `rgb(${color})`;
+      ctx.fillText(LANE_LABELS[lane], x, y - lift + unit);
     });
 
-    for (const note of notes) {
-      if (note.time - time > approach) break;
+    // Furthest first, so nearer blocks overlap the ones behind them
+    for (let i = notes.length - 1; i >= 0; i--) {
+      const note = notes[i];
+      if (note.time - time > approach) continue;
       const holding = note.hold?.state === 'holding';
-      // Hit notes disappear, except a held head, which stays locked on the target
+      // Hit notes disappear, except a held head, which stays locked on its pad
       if ((note.grade === 'perfect' || note.grade === 'good') && !holding) continue;
       const along = holding ? hitAlong : alongAt(note.time);
       if (along > bottomEdge) continue;
-      bar(note.lane, along, noteWidth, noteDepth);
-      ctx.fillStyle = note.grade === 'miss' ? 'rgba(255, 107, 107, 0.4)' : '#ffffff';
-      ctx.fill();
-    }
-
-    for (let i = this.flashes.length - 1; i >= 0; i--) {
-      const flash = this.flashes[i];
-      flash.age += dt;
-      const progress = flash.age / EFFECTS.ringFlash.duration;
-      if (progress >= 1) {
-        this.flashes.splice(i, 1);
+      const corners = bar(note.lane, along, noteWidth, noteDepth);
+      if (note.grade === 'miss') {
+        slab(corners);
+        ctx.fillStyle = 'rgba(255, 107, 107, 0.4)';
+        ctx.fill();
         continue;
       }
-      const growth = progress * byPower(EFFECTS.ringFlash.growth, flash.power) * unit;
-      ctx.globalAlpha = (1 - progress) * this.overlayAlpha;
-      bar(flash.lane, hitAlong, targetWidth + growth * 2, targetDepth + growth * 2);
-      ctx.lineWidth = EFFECTS.ringFlash.width * unit;
-      ctx.strokeStyle = `rgb(${flash.color})`;
+      const color = this.laneColor(note.lane);
+      const lift = noteHeight + (holding ? padHeight(note.lane) : 0);
+      block(corners, lift, shade(color, -0.45), shade(color, 0.2));
+      ctx.lineWidth = 1.5 * unit;
+      ctx.strokeStyle = shade(color, 0.7);
       ctx.stroke();
     }
+
+    this.drawSnaps(ctx, noteWidth, (lane, width, thickness) => bar(lane, hitAlong, width, noteDepth * thickness));
     ctx.globalAlpha = 1;
   }
 }
