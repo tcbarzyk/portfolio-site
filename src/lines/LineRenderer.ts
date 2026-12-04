@@ -1,4 +1,5 @@
 import { blendWeights, lineOffset, pureWeights, type EffectWeights, type LineEffect } from './lineShapes';
+import { Ripples } from './Ripples';
 import { Tween } from './tween';
 
 export interface LineRendererOptions {
@@ -16,6 +17,9 @@ const SAMPLE_STEP = 3;
 /** Longest step a single frame may advance, so a backgrounded tab doesn't jump. */
 const MAX_FRAME_SECONDS = 0.1;
 const MAX_PIXEL_RATIO = 2;
+const LINE_WIDTH = 2.5;
+/** Width of a highlighted lane at full emphasis. */
+const LANE_WIDTH = 4.5;
 const DARK_COLOR = [255, 255, 255];
 const LANE_ALPHA = 0.55;
 const BACKGROUND_LINE_ALPHA = 0.07;
@@ -36,6 +40,8 @@ export interface Pose {
 
 export class LineRenderer {
   readonly numLines: number;
+  /** Short-lived reactions drawn on top of the resting shape. */
+  readonly ripples = new Ripples();
   private readonly defaultSpacing: number;
   private readonly color: string;
   private readonly ctx: CanvasRenderingContext2D;
@@ -132,6 +138,7 @@ export class LineRenderer {
     this.motion = this.fromMotion + (targetMotion - this.fromMotion) * effectProgress;
 
     this.advancePose(dt);
+    this.ripples.update(dt);
 
     this.time += dt * WAVE_SPEED * this.motion;
   }
@@ -187,7 +194,7 @@ export class LineRenderer {
     const centerDist = Math.abs(lineIndex - this.numLines / 2) / (this.numLines / 2);
     const evenAlpha = 0.3 * (1 - centerDist * 0.6);
     const emphasized = this.lanes.includes(lineIndex) ? LANE_ALPHA : BACKGROUND_LINE_ALPHA;
-    const alpha = evenAlpha + (emphasized - evenAlpha) * emphasis;
+    const alpha = (evenAlpha + (emphasized - evenAlpha) * emphasis) * this.ripples.brightness(lineIndex);
     const rgb = this.color
       .split(',')
       .map(Number)
@@ -195,35 +202,72 @@ export class LineRenderer {
     return `rgba(${rgb.join(', ')}, ${alpha})`;
   }
 
-  render(): void {
+  /** Pass `lights: false` to draw them later with `renderLights`, above other content. */
+  render({ lights = true } = {}): void {
     const { ctx, width, height, pixelRatio } = this;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    ctx.translate(width / 2, height / 2);
-    ctx.rotate(this.pose.angle);
-
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // Length a line needs to span the canvas at the current rotation
-    const length = Math.abs(width * Math.cos(this.pose.angle)) + Math.abs(height * Math.sin(this.pose.angle));
-    const half = length / 2;
+    this.enterField();
+    const half = this.halfLength();
 
     for (let i = 0; i < this.numLines; i++) {
       ctx.strokeStyle = this.strokeStyle(i);
-      ctx.beginPath();
-
-      const start = this.pointOnLine(i, -half);
-      ctx.moveTo(start.x, start.y);
-      for (let along = -half + SAMPLE_STEP; along < half + SAMPLE_STEP; along += SAMPLE_STEP) {
-        const point = this.pointOnLine(i, Math.min(along, half));
-        ctx.lineTo(point.x, point.y);
-      }
-
-      ctx.stroke();
+      ctx.lineWidth = LINE_WIDTH + this.extraWidth(i);
+      this.strokeLine(i, -half, half);
     }
+
+    if (lights) this.renderLights();
+  }
+
+  /** Draw the lit lines of any active ripples. */
+  renderLights(): void {
+    const { ctx } = this;
+    this.enterField();
+    const half = this.halfLength();
+    for (let i = 0; i < this.numLines; i++) {
+      for (const light of this.ripples.lights(i)) {
+        ctx.strokeStyle = `rgba(${light.color}, ${Math.min(light.alpha, 1)})`;
+        // Widen along with the lane so its light still covers it
+        ctx.lineWidth = light.width + this.extraWidth(i);
+        this.strokeLine(i, -half, half);
+      }
+    }
+  }
+
+  private extraWidth(lineIndex: number): number {
+    return this.lanes.includes(lineIndex) ? (LANE_WIDTH - LINE_WIDTH) * this.pose.emphasis : 0;
+  }
+
+  private enterField(): void {
+    const { ctx, width, height, pixelRatio } = this;
+    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate(this.pose.angle);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }
+
+  /** Half the length a line needs to span the canvas at the current rotation. */
+  private halfLength(): number {
+    const { angle } = this.pose;
+    return (Math.abs(this.width * Math.cos(angle)) + Math.abs(this.height * Math.sin(angle))) / 2;
+  }
+
+  /** Stroke part of a line, including ripple displacement. */
+  private strokeLine(lineIndex: number, from: number, to: number): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    for (let along = from; ; along += SAMPLE_STEP) {
+      const clamped = Math.min(along, to);
+      // pointOnLine leaves ripples out, so notes and rings stay steady
+      const point = this.pointOnLine(lineIndex, clamped);
+      const y = point.y + this.ripples.offset(lineIndex, clamped);
+      if (along === from) ctx.moveTo(point.x, y);
+      else ctx.lineTo(point.x, y);
+      if (clamped === to) break;
+    }
+    ctx.stroke();
   }
 
   start(): void {

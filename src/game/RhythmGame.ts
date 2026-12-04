@@ -1,5 +1,7 @@
 import type { LineRenderer } from '../lines/LineRenderer';
-import { beatToSeconds, type Chart } from './chart';
+import { beatToSeconds, notePower, pickColor, type Chart } from './chart';
+import { byPower, EFFECTS } from './effectsConfig';
+import { hitImpulse, holdGlow } from './hitEffects';
 import { Judge, type Grade, type TimedNote } from './judge';
 import { SongPlayer } from './SongPlayer';
 import { enterField, fieldLayout, leaveField } from './transitions';
@@ -11,7 +13,6 @@ const LANE_LABELS = ['D', 'F', 'J', 'K'];
 const HIT_ANCHOR = 0.32;
 /** How long a note is visible before it reaches the hit line. */
 const APPROACH_SECONDS = 1.6;
-const FLASH_SECONDS = 0.25;
 const NOTE_RADIUS = 13;
 const TAIL_WIDTH = 14;
 const OVERLAY_FADE_SECONDS = 0.35;
@@ -53,7 +54,7 @@ export class RhythmGame {
   private readonly held = new Set<number>();
   /** Lane each active mouse button or finger is pressing. */
   private readonly pointers = new Map<number, number>();
-  private readonly flashes: { lane: number; grade: Grade; age: number }[] = [];
+  private readonly flashes: { lane: number; color: string; power: number; age: number }[] = [];
 
   constructor(private readonly options: RhythmGameOptions) {
     this.player = new SongPlayer(options.context);
@@ -127,6 +128,7 @@ export class RhythmGame {
     // Give the fade-out time to finish before releasing the audio device
     setTimeout(() => void context.close(), 500);
     this.root.remove();
+    lines.ripples.clear();
     lines.start();
     await leaveField(lines, container);
     onExit();
@@ -145,10 +147,12 @@ export class RhythmGame {
   private begin(): void {
     if (!this.buffer) return;
     const { chart } = this.options;
+    let color: string | undefined;
     const notes: TimedNote[] = chart.notes
       .map((note): TimedNote => {
         const time = beatToSeconds(chart, note.beat);
-        const timed: TimedNote = { time, lane: note.lane, grade: null };
+        color = pickColor(chart.colors, color);
+        const timed: TimedNote = { time, lane: note.lane, power: notePower(chart, note), color, grade: null };
         if (note.length) {
           const end = beatToSeconds(chart, note.beat + note.length);
           timed.hold = { end, state: 'waiting', heldUntil: time };
@@ -158,6 +162,7 @@ export class RhythmGame {
       .sort((a, b) => a.time - b.time);
     this.judge = new Judge(notes);
     this.flashes.length = 0;
+    this.options.lines.ripples.clear();
     this.playing = true;
     this.restartButton.hidden = true;
     this.restartButton.blur();
@@ -192,7 +197,7 @@ export class RhythmGame {
     if (!this.playing) return;
     const hit = this.judge.press(lane, this.songTime(timestamp));
     if (!hit) return;
-    this.flashes.push({ lane, grade: hit.grade, age: 0 });
+    this.react(hit.note, hit.grade);
     const timing = hit.grade === 'perfect' ? '' : hit.error < 0 ? ' · early' : ' · late';
     this.showGrade(hit.grade, hit.grade + timing);
     this.updateStats();
@@ -203,8 +208,12 @@ export class RhythmGame {
     if (!this.playing) return;
     const note = this.judge.release(lane, this.songTime(timestamp));
     if (!note) return;
-    if (note.hold!.state === 'completed') this.flashes.push({ lane, grade: 'perfect', age: 0 });
-    else this.showGrade('miss', 'released early');
+    if (note.hold!.state === 'completed') {
+      this.react(note, 'perfect');
+    } else {
+      this.dimLane(lane);
+      this.showGrade('miss', 'released early');
+    }
     this.updateStats();
   }
 
@@ -213,6 +222,30 @@ export class RhythmGame {
     for (const lane of [...this.held]) this.release(lane, now);
     this.pointers.clear();
   };
+
+  /** Pluck the lane's line and flash its ring. */
+  private react(note: TimedNote, grade: 'perfect' | 'good'): void {
+    const { lines } = this.options;
+    const { power = 1, color = this.options.chart.colors[0] } = note;
+    const line = this.lanes[note.lane];
+    lines.ripples.add(hitImpulse({ line, origin: this.hitAlong(), grade, power, color }));
+    this.flashes.push({ lane: note.lane, color, power, age: 0 });
+  }
+
+  private dimLane(lane: number): void {
+    const { dim, duration } = EFFECTS.miss;
+    this.options.lines.ripples.dim(this.lanes[lane], dim, duration);
+  }
+
+  /** Keep exactly the lanes with a hold in progress lit. */
+  private lightHolds(): void {
+    const { lines, chart } = this.options;
+    this.lanes.forEach((line, lane) => {
+      const note = this.judge.notes.find((n) => n.lane === lane && n.hold?.state === 'holding');
+      if (note) lines.ripples.hold(line, holdGlow(note.color ?? chart.colors[0]));
+      else lines.ripples.release(line);
+    });
+  }
 
   private showGrade(grade: Grade, text: string): void {
     this.hud.grade.textContent = text;
@@ -285,6 +318,8 @@ export class RhythmGame {
     const field = fieldLayout(lines.numLines, container.clientWidth);
     this.lanes = field.lanes;
     lines.setLanes(field.lanes);
+    // Effects are tied to line numbers, which may have just changed lanes
+    lines.ripples.clear();
     void lines.animateTo({ spacing: field.spacing, center: field.center }, 0);
   };
 
@@ -303,14 +338,17 @@ export class RhythmGame {
 
     const { lines, chart, container } = this.options;
     lines.update(dt);
-    lines.render();
+    // Lights are drawn later so they show on top of hold tails
+    lines.render({ lights: false });
 
     const time = this.playing ? this.songTime(performance.now()) : 0;
     if (this.playing) {
       const { missed, completed } = this.judge.update(time);
       if (missed.length > 0) this.showGrade('miss', 'miss');
-      for (const note of completed) this.flashes.push({ lane: note.lane, grade: 'perfect', age: 0 });
+      for (const note of missed) this.dimLane(note.lane);
+      for (const note of completed) this.react(note, 'perfect');
       this.updateStats();
+      this.lightHolds();
       const untilFirst = beatToSeconds(chart, chart.notes[0].beat) - time;
       this.hud.message.textContent = untilFirst > 0 ? 'Press D F J K as each note reaches its ring\nKeep holding while a note has a tail' : '';
       if (time >= beatToSeconds(chart, chart.endBeat)) this.finish();
@@ -361,15 +399,17 @@ export class RhythmGame {
       const bottom = alongAt(from);
       const top = Math.max(alongAt(hold.end), -height / 2 - TAIL_WIDTH);
       if (top > height / 2 + TAIL_WIDTH || bottom < top) continue;
-      if (holding) segment(lane, -height / 2, height / 2, 3, 'rgba(255, 255, 255, 0.8)');
       const color =
         note.grade === 'miss' || hold.state === 'dropped'
           ? 'rgba(255, 107, 107, 0.25)'
           : holding
-            ? 'rgba(126, 231, 255, 0.85)'
+            ? `rgba(${note.color}, 0.6)`
             : 'rgba(255, 255, 255, 0.4)';
       segment(lane, Math.min(bottom, height / 2 + TAIL_WIDTH), top, TAIL_WIDTH, color);
     }
+
+    lines.renderLights();
+    lines.overlayContext();
 
     this.lanes.forEach((_, lane) => {
       const { x, y } = this.target(lane);
@@ -402,7 +442,7 @@ export class RhythmGame {
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       const flash = this.flashes[i];
       flash.age += dt;
-      const progress = flash.age / FLASH_SECONDS;
+      const progress = flash.age / EFFECTS.ringFlash.duration;
       if (progress >= 1) {
         this.flashes.splice(i, 1);
         continue;
@@ -410,9 +450,9 @@ export class RhythmGame {
       const { x, y } = this.target(flash.lane);
       ctx.globalAlpha = (1 - progress) * this.overlayAlpha;
       ctx.beginPath();
-      ctx.arc(x, y, 18 + progress * 22, 0, Math.PI * 2);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = GRADE_COLORS[flash.grade];
+      ctx.arc(x, y, 18 + progress * byPower(EFFECTS.ringFlash.growth, flash.power), 0, Math.PI * 2);
+      ctx.lineWidth = EFFECTS.ringFlash.width;
+      ctx.strokeStyle = `rgb(${flash.color})`;
       ctx.stroke();
     }
     ctx.globalAlpha = 1;

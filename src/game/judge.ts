@@ -10,6 +10,10 @@ const HOLD_POINTS_PER_SECOND = 100;
 export interface TimedNote {
   time: number;
   lane: number;
+  /** Size of the reaction when hit, 0 to 1. */
+  power?: number;
+  /** Light color as an "r, g, b" string. */
+  color?: string;
   /** Grade of the press; null until the note is hit or missed. */
   grade: Grade | null;
   /** Present on hold notes only. */
@@ -26,7 +30,7 @@ export interface Hold {
 
 export interface Hit {
   note: TimedNote;
-  grade: Grade;
+  grade: Exclude<Grade, 'miss'>;
   /** Seconds; negative is early, positive is late. */
   error: number;
 }
@@ -52,7 +56,7 @@ export class Judge {
     );
     if (!note) return null;
     const error = time - note.time;
-    const grade: Grade = Math.abs(error) <= HIT_WINDOWS.perfect ? 'perfect' : 'good';
+    const grade: Hit['grade'] = Math.abs(error) <= HIT_WINDOWS.perfect ? 'perfect' : 'good';
     this.errors.push(error);
     this.record(note, grade);
     if (note.hold) note.hold.state = 'holding';
