@@ -127,7 +127,7 @@ export const VIEW = {
   /** Perspective strength: 0 is the flat top-down view, 1 is steep. */
   tilt: 0.5,
   /** Seconds a note is on screen before it reaches its target. */
-  approach: { flat: 1.6, tilted: 2.2 },
+  approach: { flat: 1.07, tilted: 1.47 },
 };
 
 /** Sizes of the playing field. Pixel values are for a 1280 x 800 window and scale from there. */
