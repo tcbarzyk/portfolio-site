@@ -6,7 +6,7 @@ import { byPower, EFFECTS, HOLD, LANE_SHADING, SCORE, SIZE, TEXT, VIEW } from '.
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
-import { Judge, type Grade, type TimedNote } from './judge';
+import { HIT_WINDOWS, Judge, type Grade, type TimedNote } from './judge';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { ScoreCounter } from './ScoreCounter';
 import { ScoreStreaks } from './ScoreStreaks';
@@ -49,6 +49,8 @@ export class RhythmGame {
   /** True once the intro has finished and the field is in place. */
   private ready = false;
   private overlayAlpha = 0;
+  /** The container's size. Reading it from the page every frame would force layout. */
+  private size = { width: 0, height: 0 };
   private field: Field = { lanes: [], spacing: 0, center: 0, laneGap: 0, unit: 1 };
   private frameId = 0;
   private lastTimestamp: number | null = null;
@@ -339,17 +341,19 @@ export class RhythmGame {
   /** Keep exactly the lanes with a hold in progress lit. */
   private lightHolds(): void {
     const { lines } = this.options;
+    const time = this.songTime(performance.now());
+    const near = this.judge.near(time, HIT_WINDOWS.good);
     this.field.lanes.forEach((line, lane) => {
-      const note = this.judge.notes.find((n) => n.lane === lane && n.hold?.state === 'holding');
+      const note = near.find((n) => n.lane === lane && n.hold?.state === 'holding');
       if (!note) return lines.ripples.release(line);
       lines.ripples.hold(line, holdGlow(this.laneColor(lane)));
       const { amplitude, frequency, span, neighbors, falloff, kick } = HOLD.shake;
-      const strength = this.holds.charge(note, this.songTime(performance.now())) + kick * this.holds.kick(lane);
+      const strength = this.holds.charge(note, time) + kick * this.holds.kick(lane);
       lines.ripples.shake(line, {
         amplitude: amplitude * this.field.unit * strength,
         frequency,
         origin: this.hitAlong(),
-        span: this.options.container.clientHeight * span,
+        span: this.size.height * span,
         neighbors,
         falloff,
       });
@@ -397,7 +401,7 @@ export class RhythmGame {
         amplitude: amplitude * this.field.unit,
         frequency: 9,
         duration,
-        reach: this.options.container.clientHeight,
+        reach: this.size.height,
         variation: 0,
         seed: 0,
       },
@@ -477,7 +481,8 @@ export class RhythmGame {
   /** Work out lane positions and sizes for the current window. */
   private applyField(): Field {
     const { lines, container } = this.options;
-    this.field = fieldLayout(lines.numLines, container.clientWidth, container.clientHeight);
+    this.size = { width: container.clientWidth, height: container.clientHeight };
+    this.field = fieldLayout(lines.numLines, this.size.width, this.size.height);
     this.root.style.setProperty('--unit', String(this.field.unit));
     return this.field;
   }
@@ -509,7 +514,7 @@ export class RhythmGame {
   }
 
   private hitAlong(): number {
-    return this.options.container.clientHeight * HIT_ANCHOR;
+    return this.size.height * HIT_ANCHOR;
   }
 
   private target(lane: number) {
@@ -521,7 +526,7 @@ export class RhythmGame {
     const dt = this.lastTimestamp === null ? 0 : Math.min((timestamp - this.lastTimestamp) / 1000, 0.1);
     this.lastTimestamp = timestamp;
 
-    const { lines, chart, container } = this.options;
+    const { lines, chart } = this.options;
     lines.update(dt);
     // Lights are drawn later so they show on top of hold tails
     lines.render({ lights: false });
@@ -531,7 +536,7 @@ export class RhythmGame {
       if (this.auto) {
         this.autoPlayer.update(
           time,
-          this.judge.notes,
+          this.judge.near(time, 0),
           // Judged at the note's own time, so a late frame still counts as exact
           (note) => this.strike(note.lane, note.time),
           (lane) => this.held.delete(lane),
@@ -552,7 +557,7 @@ export class RhythmGame {
 
     if (this.ready) {
       this.overlayAlpha = Math.min(this.overlayAlpha + dt / OVERLAY_FADE_SECONDS, 1);
-      this.draw(time, dt, container.clientHeight);
+      this.draw(time, dt, this.size.height);
     }
     this.frameId = requestAnimationFrame(this.tick);
   };
@@ -628,9 +633,12 @@ export class RhythmGame {
       this.score.set(this.judge.score - this.streaks.pending);
       this.score.pop(streak.color, streak.strength);
     }
-    const held = this.playing ? this.judge.notes.find((note) => note.hold?.state === 'holding') : undefined;
+    const approach = this.options.lines.tilt === 0 ? VIEW.approach.flat : VIEW.approach.tilted;
+    // Everything that could be on screen, without walking the whole song
+    const notes = this.playing ? this.judge.near(time, approach) : [];
+    const activeHolds = notes.filter((note) => note.hold?.state === 'holding');
+    const held = activeHolds[0];
     this.score.surge(held ? this.laneColor(held.lane) : null, dt);
-    const activeHolds = this.playing ? this.judge.notes.filter((note) => note.hold?.state === 'holding') : [];
     for (const note of this.holds.update(dt, time, activeHolds, this.pulseInterval())) this.pulseHold(note);
     this.pads.forEach((pad, lane) => pad.update(dt, this.held.has(lane)));
 
@@ -638,7 +646,6 @@ export class RhythmGame {
     const ctx = lines.overlayContext();
     const { lanes, laneGap, unit } = this.field;
     const hitAlong = this.hitAlong();
-    const approach = lines.tilt === 0 ? VIEW.approach.flat : VIEW.approach.tilted;
     const farEnd = lines.farEnd();
     const speed = (hitAlong - farEnd) / approach;
     const noteWidth = laneGap * SIZE.noteWidth;
@@ -670,13 +677,11 @@ export class RhythmGame {
     ctx.textBaseline = 'middle';
     ctx.font = `700 ${Math.round(17 * unit)}px 'IBM Plex Sans', sans-serif`;
 
-    const notes = this.playing ? this.judge.notes : [];
     const alongAt = (noteTime: number) => hitAlong - (noteTime - time) * speed;
     const bottomEdge = height / 2 + targetDepth;
 
     // First, so everything on the field passes in front of it
-    const { clientWidth } = this.options.container;
-    this.combo.draw(ctx, clientWidth / 2, height * TEXT.combo.y, unit, this.options.chart.theme.accent, this.overlayAlpha, {
+    this.combo.draw(ctx, this.size.width / 2, height * TEXT.combo.y, unit, this.options.chart.theme.accent, this.overlayAlpha, {
       tilt: lines.tilt,
       pivotY: height * (0.5 + HIT_ANCHOR),
       height,

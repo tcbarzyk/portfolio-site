@@ -113,7 +113,7 @@ export const HOLD = {
    * The lane ringing like a long pluck. `span` is the length of its arc as a
    * share of the window height; `kick` is the extra swing as a pulse lands.
    */
-  shake: { amplitude: 5.5, frequency: 13, span: 1.4, neighbors: 2, falloff: 0.6, kick: 0.7 },
+  shake: { amplitude: 2.75, frequency: 13, span: 1.4, neighbors: 2, falloff: 0.6, kick: 0.7 },
   /** Strength of the lane light on each pulse. */
   tickPower: 0.3,
   /** How far the pad bounces up on each pulse, 0 to 1. */

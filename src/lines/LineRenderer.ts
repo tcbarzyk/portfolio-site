@@ -14,6 +14,10 @@ const WAVE_SPEED = 0.6;
 const EFFECT_DURATION = 0.55;
 /** Horizontal distance between sampled points, in CSS pixels. */
 const SAMPLE_STEP = 3;
+/** The same in perspective, where distant points crowd together on screen. */
+const TILTED_SAMPLE_STEP = 6;
+/** Longest gap between samples along a line, however far away it is. */
+const MAX_SAMPLE_STEP = 24;
 /** Longest step a single frame may advance, so a backgrounded tab doesn't jump. */
 const MAX_FRAME_SECONDS = 0.1;
 const MAX_PIXEL_RATIO = 2;
@@ -65,7 +69,6 @@ export class LineRenderer {
   /** Short-lived reactions drawn on top of the resting shape. */
   readonly ripples = new Ripples();
   private readonly defaultSpacing: number;
-  private readonly color: string;
   private readonly ctx: CanvasRenderingContext2D;
 
   private width = 0;
@@ -95,13 +98,18 @@ export class LineRenderer {
   /** Multiplier for line widths, phased in along with the lane emphasis. */
   widthScale = 1;
 
+  /** Reused for every line, so drawing doesn't allocate a point per sample. */
+  private readonly samples = { x: [] as number[], y: [] as number[], scale: [] as number[] };
+  private rotation = { angle: 0, cos: 1, sin: 0 };
+  private readonly baseColor: number[];
+
   private frameId: number | null = null;
   private lastTimestamp: number | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement, options: LineRendererOptions = {}) {
     this.numLines = options.numLines ?? 40;
     this.defaultSpacing = options.spacing ?? 15;
-    this.color = options.color ?? '255, 255, 255';
+    this.baseColor = (options.color ?? '255, 255, 255').split(',').map(Number);
     this.ctx = canvas.getContext('2d')!;
     this.pose = this.restPose();
     this.fromPose = this.pose;
@@ -194,8 +202,8 @@ export class LineRenderer {
   /** Convert a point from field coordinates to canvas CSS pixels. */
   toScreen(point: { x: number; y: number }): ScreenPoint {
     const { angle, tilt } = this.pose;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
+    if (angle !== this.rotation.angle) this.rotation = { angle, cos: Math.cos(angle), sin: Math.sin(angle) };
+    const { cos, sin } = this.rotation;
     const x = this.width / 2 + point.x * cos - point.y * sin;
     const y = this.height / 2 + point.x * sin + point.y * cos;
     if (tilt === 0) return { x, y, scale: 1 };
@@ -246,7 +254,7 @@ export class LineRenderer {
     // The lines around a lane dim along with its center line
     const dimming = this.ripples.brightness(distance < this.laneShading.length ? lane : lineIndex);
     const alpha = (evenAlpha + (emphasized - evenAlpha) * emphasis) * dimming;
-    let rgb = this.color.split(',').map(Number);
+    let rgb = this.baseColor;
     const tint = distance < this.laneShading.length ? this.palette?.lanes[this.lanes.indexOf(lane)] : undefined;
     if (!tint) return { rgb: rgb.map(Math.round).join(', '), alpha };
     const target = tint.split(',').map(Number);
@@ -343,25 +351,18 @@ export class LineRenderer {
     rgb: string,
     alpha: number,
     width: number,
-    displace = (along: number) => this.ripples.offset(lineIndex, along),
+    displace = this.ripples.sampler(lineIndex),
   ): void {
     const { ctx } = this;
     const { tilt } = this.pose;
-    const half = this.halfLength();
-    const from = Math.min(-half, this.farEnd());
-    const points: { x: number; y: number }[] = [];
-    for (let along = from; ; along += SAMPLE_STEP) {
-      const clamped = Math.min(along, half);
-      // pointOnLine leaves ripples out, so notes and rings stay steady
-      const point = this.pointOnLine(lineIndex, clamped);
-      points.push({ x: point.x, y: point.y + displace(clamped) });
-      if (clamped === half) break;
-    }
+    const count = this.sampleLine(lineIndex, displace);
+    const { x, y, scale } = this.samples;
 
     if (tilt === 0) {
       this.enterField();
       ctx.beginPath();
-      points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.moveTo(x[0], y[0]);
+      for (let i = 1; i < count; i++) ctx.lineTo(x[i], y[i]);
       ctx.lineWidth = width;
       ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
       ctx.stroke();
@@ -370,19 +371,63 @@ export class LineRenderer {
 
     // A stroke has one width, so a line that thins with distance is filled as a ribbon
     this.overlayContext();
-    const projected = points.map((p) => this.toScreen(p));
     ctx.beginPath();
-    for (const p of projected) ctx.lineTo(p.x - (width / 2) * p.scale, p.y);
-    for (let i = projected.length - 1; i >= 0; i--) {
-      const p = projected[i];
-      ctx.lineTo(p.x + (width / 2) * p.scale, p.y);
-    }
+    for (let i = 0; i < count; i++) ctx.lineTo(x[i] - (width / 2) * scale[i], y[i]);
+    for (let i = count - 1; i >= 0; i--) ctx.lineTo(x[i] + (width / 2) * scale[i], y[i]);
     ctx.closePath();
     const fade = ctx.createLinearGradient(0, 0, 0, this.height * (0.5 + this.pivot));
     fade.addColorStop(0, `rgba(${rgb}, ${alpha * (1 - FAR_FADE * Math.min(tilt * 1.5, 1))})`);
     fade.addColorStop(1, `rgba(${rgb}, ${alpha})`);
     ctx.fillStyle = fade;
     ctx.fill();
+  }
+
+  /**
+   * Fill `samples` with points along a line and return how many there are. In
+   * perspective they are screen positions; flat, they are left in field
+   * coordinates for the canvas to rotate.
+   */
+  private sampleLine(lineIndex: number, displace: ((along: number) => number) | null): number {
+    const { x, y, scale } = this.samples;
+    const { tilt } = this.pose;
+    const half = this.halfLength();
+    const from = Math.min(-half, this.farEnd());
+    const restingY = (lineIndex - this.pose.center) * this.pose.spacing;
+    // A straight line stays straight in perspective, so its two ends describe it
+    const straight = this.weights.straight === 1 && !displace;
+    const wave = {
+      x: 0,
+      baseY: restingY + this.height / 2,
+      lineIndex,
+      numLines: this.numLines,
+      time: this.time,
+    };
+    const field = { x: 0, y: 0 };
+    let count = 0;
+    for (let along = from; ; ) {
+      const clamped = Math.min(along, half);
+      wave.x = clamped + this.width / 2;
+      field.x = clamped;
+      // pointOnLine leaves ripples out, so notes and rings stay steady
+      field.y = restingY + lineOffset(wave, this.weights) + (displace ? displace(clamped) : 0);
+      if (tilt === 0) {
+        x[count] = field.x;
+        y[count] = field.y;
+        count++;
+        if (clamped === half) return count;
+        along += straight ? half - from : SAMPLE_STEP;
+      } else {
+        const point = this.toScreen(field);
+        x[count] = point.x;
+        y[count] = point.y;
+        scale[count] = point.scale;
+        count++;
+        if (clamped === half) return count;
+        // Evenly spaced on screen: the further away, the longer the step along the line
+        const step = Math.min(Math.max(TILTED_SAMPLE_STEP / point.scale ** 2, SAMPLE_STEP), MAX_SAMPLE_STEP);
+        along += straight ? half - from : step;
+      }
+    }
   }
 
   start(): void {

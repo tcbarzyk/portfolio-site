@@ -120,15 +120,7 @@ export class Ripples {
 
   /** Where the vibration of held lines puts this one right now. */
   shakeOffset(line: number, along: number): number {
-    let total = 0;
-    for (const [source, { shake, age }] of this.shakes) {
-      const phase = age * shake.frequency * Math.PI * 2;
-      const arc = ((shake.origin - along) / shake.span) * Math.PI;
-      // A fainter, faster overtone keeps the swing from looking mechanical
-      const wave = Math.sin(arc) * Math.sin(phase) + 0.25 * Math.sin(arc * 3) * Math.sin(phase * 1.63);
-      total += swing(shake, line - source) * wave;
-    }
-    return total;
+    return sum(this.shakeWaves(line), along);
   }
 
   /** The widest the held vibration reaches at a position: the edge of its blur. */
@@ -141,7 +133,10 @@ export class Ripples {
   }
 
   isShaking(line: number): boolean {
-    return [...this.shakes].some(([source, { shake }]) => swing(shake, line - source) > 0);
+    for (const [source, { shake }] of this.shakes) {
+      if (swing(shake, line - source) > 0) return true;
+    }
+    return false;
   }
 
   /** Briefly fade a line. `amount` is the share of its brightness removed. */
@@ -168,26 +163,57 @@ export class Ripples {
 
   /** Sideways displacement of a line at a position. */
   offset(line: number, along: number): number {
-    let total = this.shakeOffset(line, along);
+    return this.sampler(line)?.(along) ?? 0;
+  }
+
+  /**
+   * The displacement along one line right now, or null if nothing is moving it.
+   * Everything that doesn't depend on position is worked out once, here, so that
+   * sampling many points is cheap.
+   */
+  sampler(line: number): ((along: number) => number) | null {
+    const waves = this.shakeWaves(line);
     for (const { impulse, age, vibrating } of this.active) {
       const { pluck } = impulse;
       if (!pluck || !vibrating) continue;
       const reached = reach(impulse, line, age);
       if (!reached || reached.age >= pluck.duration) continue;
       const fade = (1 - reached.age / pluck.duration) ** 2;
-      const distance = (along - pluck.origin) / pluck.reach;
       const steps = Math.abs(line - impulse.line);
       const variation = steps === 0 ? 1 : 1 + pluck.variation * scatter(pluck.seed, line);
-      total +=
+      const size =
         pluck.direction *
         pluck.amplitude *
         variation *
         reached.strength *
         fade *
-        Math.sin(reached.age * pluck.frequency * Math.PI * 2) *
-        Math.exp(-distance * distance);
+        Math.sin(reached.age * pluck.frequency * Math.PI * 2);
+      if (size === 0) continue;
+      waves.push((along) => {
+        const distance = (along - pluck.origin) / pluck.reach;
+        return size * Math.exp(-distance * distance);
+      });
     }
-    return total;
+    return waves.length === 0 ? null : (along) => sum(waves, along);
+  }
+
+  /** One function per held vibration that is moving this line. */
+  private shakeWaves(line: number): Wave[] {
+    const waves: Wave[] = [];
+    for (const [source, { shake, age }] of this.shakes) {
+      const size = swing(shake, line - source);
+      if (size === 0) continue;
+      const phase = age * shake.frequency * Math.PI * 2;
+      // A fainter, faster overtone keeps the swing from looking mechanical
+      const main = size * Math.sin(phase);
+      const overtone = size * 0.25 * Math.sin(phase * 1.63);
+      if (main === 0 && overtone === 0) continue;
+      waves.push((along) => {
+        const arc = ((shake.origin - along) / shake.span) * Math.PI;
+        return main * Math.sin(arc) + overtone * Math.sin(arc * 3);
+      });
+    }
+    return waves;
   }
 
   lights(line: number): LineLight[] {
@@ -223,6 +249,14 @@ export class Ripples {
     const dim = this.dims.find((d) => d.line === line);
     return dim ? 1 - dim.amount * (1 - dim.age / dim.duration) : 1;
   }
+}
+
+type Wave = (along: number) => number;
+
+function sum(waves: Wave[], along: number): number {
+  let total = 0;
+  for (const wave of waves) total += wave(along);
+  return total;
 }
 
 function swing({ amplitude, neighbors, falloff }: Shake, steps: number): number {
