@@ -1,6 +1,6 @@
 import type { LineRenderer } from '../lines/LineRenderer';
 import type { Theme } from './chart';
-import { COLOR, LANE_SHADING, SIZE, VIEW } from './effectsConfig';
+import { COLOR, LANE_SHADING, RESULTS, SIZE, VIEW } from './effectsConfig';
 
 /** Hit line position, as a fraction of the height below the center. */
 export const HIT_ANCHOR = 0.32;
@@ -74,13 +74,33 @@ export async function enterField(lines: LineRenderer, container: HTMLElement, th
   return lines.animateTo({ tilt: Math.min(VIEW.tilt, 1) }, 0.7);
 }
 
+/** The upright lines drawn together at the left edge, to make room for the results. */
+export function gutter(numLines: number, width: number) {
+  const { at, spacing: widest, ofWidth } = RESULTS.gutter;
+  const spacing = Math.min(widest, (width * ofWidth) / numLines);
+  const half = (spacing * (numLines - 1)) / 2;
+  const middle = Math.max(width * at, half + 16);
+  // Higher indices sit further left once upright
+  return {
+    pose: { spacing, center: (numLines - 1) / 2 + (middle - width / 2) / spacing, emphasis: 0, tilt: 0 },
+    right: middle + half,
+  };
+}
+
+/** Open the gathered lines back out into the playing field. */
+export async function reopenField(lines: LineRenderer, field: Field): Promise<void> {
+  await lines.animateTo({ spacing: field.spacing, center: field.center, emphasis: 1 }, RESULTS.fan);
+  await lines.animateTo({ tilt: Math.min(VIEW.tilt, 1) }, RESULTS.lean);
+}
+
 /**
  * Fold the field back into a level bundle of lines, ready for the menu to open
  * out. Works from any point in `enterField`.
  */
 export async function leaveField(lines: LineRenderer): Promise<void> {
   const center = lines.numLines / 2 - 0.5;
-  await lines.animateTo({ tilt: 0 }, 0.4);
+  // Already flat when leaving from the results
+  if (lines.tilt > 0) await lines.animateTo({ tilt: 0 }, 0.4);
   await lines.animateTo({ spacing: BUNDLE_SPACING, center, emphasis: 0 }, 0.45);
   await lines.animateTo({ angle: 0 }, 0.5);
 }

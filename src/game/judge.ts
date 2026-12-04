@@ -116,6 +116,11 @@ export class Judge {
     return { missed, completed };
   }
 
+  /** Timing error of every hit so far, in seconds; negative is early. */
+  get timingErrors(): readonly number[] {
+    return this.errors;
+  }
+
   /** Average timing error of all hits, in seconds. */
   get meanError(): number {
     if (this.errors.length === 0) return 0;

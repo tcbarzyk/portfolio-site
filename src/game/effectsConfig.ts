@@ -139,6 +139,26 @@ export const MENU = {
   glow: { alpha: 0.3, width: 3, neighbors: 0, falloff: 0, period: 1.8, fadeIn: 0.15 },
 };
 
+/** The end of a song: the field gathers to the left and the results print beside it. */
+export const RESULTS = {
+  /** Seconds the field is left alone so the last hit can finish. */
+  linger: 1,
+  /** Seconds for the pads to sink away, then for the lines to gather. */
+  clear: 0.7,
+  gather: 1.6,
+  /** Seconds for the lines to fan back out, then lean back, on a retry. */
+  fan: 1.1,
+  lean: 0.6,
+  /** How far the pads drop as they leave, in pixels. */
+  sink: 60,
+  /** The bundle of lines: its middle as a share of the window width, and its widest line spacing. */
+  gutter: { at: 0.11, spacing: 6, ofWidth: 0.19 },
+  /** Printing speed, in milliseconds per character, line and rank pixel. */
+  delay: { typing: 45, line: 170, pixel: 34 },
+  /** Bars in the timing chart. */
+  bins: 21,
+};
+
 /** How the playing field is viewed. */
 export const VIEW = {
   /** Perspective strength: 0 is the flat top-down view, 1 is steep. */

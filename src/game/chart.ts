@@ -24,8 +24,7 @@ export interface Chart {
   /** Stable name that best scores are saved under. */
   id: string;
   title: string;
-  /** 1 (easiest) to 5. */
-  difficulty: number;
+  difficulty: 'easy' | 'medium' | 'hard';
   audio: string;
   bpm: number;
   beatsPerBar: number;
@@ -65,7 +64,7 @@ export function holds(beat: number, length: number, ...lanes: number[]): Note[] 
 export const prototypeChart: Chart = {
   id: 'aurora-run',
   title: 'Aurora Run',
-  difficulty: 4,
+  difficulty: 'hard',
   audio: '/music/metronome-100bpm.mp3',
   bpm: 100,
   beatsPerBar: 4,

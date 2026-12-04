@@ -25,6 +25,157 @@
   opacity: 1;
 }
 
+/* Everything around the field steps aside for the results */
+.game-exit,
+.game-auto,
+.game-progress,
+.game-score,
+.game-grade,
+.game-offset {
+  transition: opacity 0.6s ease;
+}
+
+.game.cleared > :is(.game-exit, .game-auto, .game-progress, .game-score, .game-grade, .game-offset) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Printed to the right of the gathered lines, in the level select's terminal style */
+.results {
+  position: absolute;
+  inset: 0 0 0 var(--gutter, 20%);
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  overflow-y: auto;
+  padding: 2rem clamp(1rem, 6vw, 5rem);
+  color: #a5aab6;
+  font-size: 1.4rem;
+  line-height: 1.5;
+}
+
+/* The site sets its font on every element, so each one is overridden here */
+.results,
+.results * {
+  font-family: 'VT323', ui-monospace, Consolas, monospace;
+  font-variant-ligatures: none;
+}
+
+.results p,
+.results dl,
+.results dd {
+  margin: 0;
+}
+
+.results-command {
+  min-height: 1.5em;
+  color: #e4e6eb;
+}
+
+.results .pending {
+  visibility: hidden;
+}
+
+.results-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1.5rem 3.5rem;
+  margin: 1.5rem 0;
+}
+
+.results-rank {
+  --pixel: clamp(0.75rem, 2.2vmin, 1.4rem);
+  display: grid;
+  grid-template-columns: repeat(7, var(--pixel));
+  grid-auto-rows: var(--pixel);
+  gap: 2px;
+  margin-top: 0.3rem;
+}
+
+.results-rank .drawn {
+  background: rgba(var(--accent), 0.85);
+}
+
+.results-stats > div {
+  display: flex;
+  gap: 1ch;
+  white-space: nowrap;
+}
+
+.results-stats dd {
+  color: #e4e6eb;
+}
+
+.results-stats em {
+  font-style: normal;
+  color: rgb(var(--accent));
+}
+
+/* A full combo: its line is picked out in the song's color */
+.results-stats > .full {
+  background: linear-gradient(90deg, rgba(var(--accent), 0.18), transparent);
+}
+
+.results-stats > .full dd {
+  color: rgb(var(--accent));
+}
+
+.results-timing {
+  width: 22ch;
+  margin-top: 1rem;
+}
+
+.results-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 3.5rem;
+  border-bottom: 1px solid #3a3d45;
+  /* The line down the middle is a hit exactly on time */
+  background: linear-gradient(#6b6f7a, #6b6f7a) center / 1px 100% no-repeat;
+}
+
+.results-chart i {
+  flex: 1;
+  background: rgba(var(--accent), 0.65);
+}
+
+.results-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 1rem;
+}
+
+.results-actions {
+  display: flex;
+  gap: 3ch;
+}
+
+.results-actions button {
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.results-actions button::before {
+  content: '> ';
+  visibility: hidden;
+  white-space: pre;
+}
+
+.results-actions button:focus {
+  outline: none;
+  color: rgb(var(--accent));
+}
+
+.results-actions button:focus::before {
+  visibility: visible;
+}
+
 .game-button {
   padding: 0.6rem 1.2rem;
   font-size: 0.9rem;
@@ -187,6 +338,8 @@
 .songs,
 .songs * {
   font-family: 'VT323', ui-monospace, Consolas, monospace;
+  /* The font joins "fi" into one cell, which throws off the columns */
+  font-variant-ligatures: none;
 }
 
 .songs {
@@ -229,10 +382,9 @@
 }
 
 .song-label {
-  display: grid;
-  grid-template-columns: 1ch 13ch 7ch 7ch 6ch;
+  display: flex;
   align-items: center;
-  gap: 2ch;
+  gap: 1ch;
   padding: 0 1.5ch;
   line-height: 2rem;
   font-size: 1.35rem;
@@ -240,6 +392,18 @@
   background: var(--field-background, #000000);
   transition: background-color 0.8s ease-in-out;
 }
+
+.song-name {
+  display: flex;
+  gap: 1ch;
+  width: 20ch;
+  margin-left: 1ch;
+}
+
+.song-leader {
+  opacity: 0.45;
+}
+
 
 /* The prompt marking the highlighted song; its space is always kept */
 .song-label::before {
@@ -264,7 +428,7 @@
 }
 
 .song-best {
-  text-align: right;
+  min-width: 6ch;
 }
 
 /* Arrows marking songs scrolled out of view */
@@ -285,14 +449,44 @@
   bottom: -0.5rem;
 }
 
+/* Too narrow for the dots: plain gaps between the details instead */
+@media (max-width: 800px) {
+  .song-leader {
+    display: none;
+  }
+
+  /* Wide enough for the longest rating, so the best scores line up without dots */
+  .song-difficulty {
+    width: 6ch;
+  }
+
+  .song-name {
+    width: 13ch;
+  }
+
+  .song-label {
+    gap: 2ch;
+  }
+}
+
 @media (max-width: 640px) {
   .songs {
     --indent: 4%;
+  }
+
+  .song-name {
+    width: 11ch;
+    margin-left: 0;
   }
 
   .song-label {
     gap: 1ch;
     padding: 0 1ch;
     font-size: 0.9rem;
+  }
+
+  .results {
+    padding-inline: 1rem 0.5rem;
+    font-size: 1rem;
   }
 }

@@ -7,7 +7,7 @@ const firstLight: Chart = {
   ...METRONOME,
   id: 'first-light',
   title: 'First Light',
-  difficulty: 1,
+  difficulty: 'easy',
   theme: {
     lanes: ['253, 224, 138', '253, 190, 140', '251, 160, 160', '240, 150, 200'],
     accent: '251, 146, 120',
@@ -34,7 +34,7 @@ const tidalLoop: Chart = {
   ...METRONOME,
   id: 'tidal-loop',
   title: 'Tidal Loop',
-  difficulty: 2,
+  difficulty: 'medium',
   theme: {
     lanes: ['163, 230, 160', '110, 231, 183', '94, 214, 214', '125, 190, 250'],
     accent: '52, 211, 153',

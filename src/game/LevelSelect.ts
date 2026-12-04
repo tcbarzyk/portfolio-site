@@ -6,7 +6,10 @@ import { bestScore } from './scores';
 import { songs } from './songs';
 import './game.css';
 
-const MAX_DIFFICULTY = 5;
+/** Characters taken by a title and the dots leading on from it. */
+const NAME_WIDTH = 20;
+/** Dots between the other details. */
+const LEADER = '.....';
 /** Shortest time between songs stepped through with the mouse wheel. */
 const WHEEL_PAUSE_MS = 120;
 
@@ -141,15 +144,25 @@ export class LevelSelect {
     rows.forEach((row, slot) => {
       const song = songs[this.first + slot];
       const best = bestScore(song.id);
-      const meter = `[${'#'.repeat(song.difficulty)}${'.'.repeat(MAX_DIFFICULTY - song.difficulty)}]`;
+      const dots = '.'.repeat(Math.max(NAME_WIDTH - song.title.length - 1, 3));
+      const leader = `<span class="song-leader" aria-hidden="true">${LEADER}</span>`;
+      const seconds = Math.round((song.endBeat * 60) / song.bpm);
+      const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
       row.style.setProperty('--accent', song.theme.accent);
       row.classList.toggle('selected', this.first + slot === this.selected);
       row.classList.toggle('more-above', slot === 0 && this.first > 0);
       row.classList.toggle('more-below', slot === rows.length - 1 && this.first + rows.length < songs.length);
       row.innerHTML = `<span class="song-label">
-        <span class="song-title">${song.title}</span>
+        <span class="song-name">
+          <span class="song-title">${song.title}</span>
+          <span class="song-leader" aria-hidden="true">${dots}</span>
+        </span>
         <span>${song.bpm}bpm</span>
-        <span class="song-difficulty" aria-label="Difficulty ${song.difficulty} of ${MAX_DIFFICULTY}">${meter}</span>
+        ${leader}
+        <span aria-label="Duration">${duration}</span>
+        ${leader}
+        <span class="song-difficulty">${song.difficulty}</span>
+        <span class="song-leader" aria-hidden="true">${LEADER.padEnd(LEADER.length + 6 - song.difficulty.length, '.')}</span>
         <span class="song-best" aria-label="Best score">${best ? best.toLocaleString('en-US') : '-----'}</span>
       </span>`;
     });

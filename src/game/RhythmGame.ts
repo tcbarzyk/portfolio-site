@@ -2,17 +2,19 @@ import type { LineRenderer } from '../lines/LineRenderer';
 import { AutoPlayer } from './AutoPlayer';
 import { beatToSeconds, notePower, type Chart } from './chart';
 import { ComboNumeral } from './ComboNumeral';
-import { byPower, EFFECTS, HOLD, LANE_SHADING, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
+import { byPower, EFFECTS, HOLD, LANE_SHADING, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
 import { HIT_WINDOWS, Judge, type Grade, type TimedNote } from './judge';
+import { summarize, type Results } from './results';
+import { ResultsScreen } from './ResultsScreen';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { ScoreCounter } from './ScoreCounter';
 import { ScoreStreaks } from './ScoreStreaks';
 import { saveScore } from './scores';
 import { SongPlayer } from './SongPlayer';
-import { enterField, fieldLayout, HIT_ANCHOR, leaveField, type Field } from './transitions';
+import { enterField, fieldLayout, gutter, HIT_ANCHOR, leaveField, reopenField, type Field } from './transitions';
 import './game.css';
 
 const LANE_CODES = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
@@ -21,11 +23,13 @@ const OVERLAY_FADE_SECONDS = 0.35;
 const OFFSET_STEP_MS = 5;
 const OFFSET_KEY = 'rhythm-offset-ms';
 
-const GRADE_COLORS: Record<Grade, string> = {
-  perfect: '#7ee7ff',
-  good: '#f2f2f2',
+/** Perfect hits take a pale version of the song's color instead. */
+const GRADE_COLORS: Record<Exclude<Grade, 'perfect'>, string> = {
+  good: '#a5aab6',
   miss: '#ff6b6b',
 };
+/** How far toward white the song's color is taken for a perfect hit. */
+const PERFECT_TINT = 0.5;
 
 export interface RhythmGameOptions {
   container: HTMLElement;
@@ -40,13 +44,21 @@ export class RhythmGame {
   private readonly player: SongPlayer;
   private readonly root: HTMLDivElement;
   private readonly hud: Record<'score' | 'progress' | 'grade' | 'message' | 'offset', HTMLElement>;
-  private readonly restartButton: HTMLButtonElement;
   private readonly autoButton: HTMLButtonElement;
   private readonly abort = new AbortController();
 
   private buffer: AudioBuffer | null = null;
   private judge = new Judge([]);
   private playing = false;
+  /** `outro` runs from the last note to the results; `reopening` from retry back to play. */
+  private phase: 'play' | 'outro' | 'results' | 'reopening' = 'play';
+  /** 0 with the playing field in place, 1 once its pads have sunk away. */
+  private cleared = 0;
+  private clearing = false;
+  private results: ResultsScreen | null = null;
+  private pending: { results: Results; remark: 'new best' | 'auto, not saved' | null } | null = null;
+  /** Changes whenever an outro is abandoned, so its remaining steps are dropped. */
+  private outroRun = 0;
   /** True once the intro has finished and the field is in place. */
   private ready = false;
   private overlayAlpha = 0;
@@ -91,7 +103,6 @@ export class RhythmGame {
       <div class="game-grade" data-hud="grade"></div>
       <div class="game-center">
         <p data-hud="message" role="status">Loading…</p>
-        <button class="game-button game-restart" type="button" hidden>Play again</button>
       </div>
       <div class="game-offset" data-hud="offset"></div>
     `;
@@ -105,7 +116,6 @@ export class RhythmGame {
     };
     this.scoreBox = this.root.querySelector<HTMLElement>('.game-score')!;
     this.score = new ScoreCounter(this.hud.score, this.root.querySelector<HTMLElement>('.score-body')!);
-    this.restartButton = this.root.querySelector<HTMLButtonElement>('.game-restart')!;
     this.autoButton = this.root.querySelector<HTMLButtonElement>('.game-auto')!;
   }
 
@@ -127,7 +137,6 @@ export class RhythmGame {
     document.addEventListener('visibilitychange', this.onVisibility, { signal });
     this.root.addEventListener('pointerdown', this.onPointerDown, { signal });
     this.root.querySelector('.game-exit')!.addEventListener('click', () => this.exit(), { signal });
-    this.restartButton.addEventListener('click', () => this.begin(), { signal });
     this.autoButton.addEventListener('click', () => this.toggleAuto(), { signal });
 
     this.showOffset();
@@ -151,6 +160,7 @@ export class RhythmGame {
     const { lines, context, onExit } = this.options;
     if (this.abort.signal.aborted) return;
     this.abort.abort();
+    this.results?.remove();
     cancelAnimationFrame(this.frameId);
     this.player.stop();
     // Give the fade-out time to finish before releasing the audio device
@@ -196,8 +206,7 @@ export class RhythmGame {
     this.hud.progress.style.transform = 'scaleX(0)';
     this.options.lines.ripples.clear();
     this.playing = true;
-    this.restartButton.hidden = true;
-    this.restartButton.blur();
+    this.phase = 'play';
     this.clearGrade();
     this.updateStats();
     this.player.play(this.buffer);
@@ -207,26 +216,98 @@ export class RhythmGame {
     this.playing = false;
     this.player.stop();
     this.resetAuto();
-    const { counts, maxCombo, meanError } = this.judge;
-    const ms = Math.round(meanError * 1000);
-    const holds = this.judge.notes.filter((note) => note.hold);
-    const completed = holds.filter((note) => note.hold!.state === 'completed').length;
+    this.held.clear();
+    this.pointers.clear();
     this.clearGrade();
-    this.combo.reset();
-    this.streaks.clear();
     this.score.set(this.judge.score);
     this.score.surge(null, 1);
     this.hud.progress.style.transform = 'scaleX(1)';
-    const { score } = this.judge;
-    const record = !this.assisted && saveScore(this.options.chart.id, score);
-    const note = this.assisted ? ' · auto, not saved' : record ? ' · new best' : '';
-    this.hud.message.textContent =
-      `Score ${score.toLocaleString('en-US')}${note}\n` +
-      `Perfect ${counts.perfect} · Good ${counts.good} · Miss ${counts.miss}\n` +
-      `Holds completed ${completed} of ${holds.length}\n` +
-      `Best combo ${maxCombo}\n` +
-      `Average timing ${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`;
-    this.restartButton.hidden = false;
+    this.hud.message.textContent = '';
+
+    const results = summarize(this.judge);
+    const record = !this.assisted && saveScore(this.options.chart.id, results.score);
+    this.pending = { results, remark: this.assisted ? 'auto, not saved' : record ? 'new best' : null };
+    this.phase = 'outro';
+    void this.playOutro(++this.outroRun);
+  }
+
+  /** Let the last hit ring, sink the pads, gather the lines, then print the results. */
+  private async playOutro(run: number): Promise<void> {
+    const current = () => run === this.outroRun && !this.abort.signal.aborted;
+    const wait = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
+    await wait(RESULTS.linger);
+    if (!current()) return;
+    this.clearStage();
+    await wait(RESULTS.clear);
+    if (!current()) return;
+    await this.gatherLines(RESULTS.gather);
+    if (current()) this.showResults();
+  }
+
+  private clearStage(): void {
+    this.clearing = true;
+    this.root.classList.add('cleared');
+    this.combo.reset();
+    this.streaks.clear();
+  }
+
+  private gatherLines(duration: number): Promise<boolean> {
+    const { lines } = this.options;
+    lines.ripples.clear();
+    return lines.animateTo(gutter(lines.numLines, this.size.width).pose, duration);
+  }
+
+  /** Jump past whatever is left of the outro. */
+  private skipOutro(): void {
+    // The first moment after the song is left alone, as players are often still pressing
+    if (!this.clearing) return;
+    this.outroRun++;
+    this.cleared = 1;
+    void this.gatherLines(0);
+    this.showResults();
+    this.results!.skip();
+  }
+
+  private showResults(): void {
+    const { chart, lines } = this.options;
+    this.phase = 'results';
+    this.results = new ResultsScreen(this.root, {
+      id: chart.id,
+      title: chart.title,
+      ...this.pending!,
+      onRetry: () => void this.retry(),
+      onSongs: () => void this.exit(),
+    });
+    this.placeResults();
+    this.results.print();
+  }
+
+  private placeResults(): void {
+    const { right } = gutter(this.options.lines.numLines, this.size.width);
+    this.root.style.setProperty('--gutter', `${right}px`);
+  }
+
+  private async retry(): Promise<void> {
+    if (this.phase !== 'results') return;
+    this.phase = 'reopening';
+    this.results?.remove();
+    this.results = null;
+    const { lines } = this.options;
+    await reopenField(lines, this.field);
+    if (this.abort.signal.aborted) return;
+    // A resize can cut the animation short, so settle on the finished field
+    this.settleField();
+    this.clearing = false;
+    this.cleared = 0;
+    this.overlayAlpha = 0;
+    this.root.classList.remove('cleared');
+    this.begin();
+  }
+
+  private settleField(): void {
+    const { lines } = this.options;
+    const { spacing, center } = this.field;
+    void lines.animateTo({ spacing, center, emphasis: 1, tilt: Math.min(VIEW.tilt, 1) }, 0);
   }
 
   /** Song position as judged and drawn, after the player's calibration. */
@@ -374,7 +455,8 @@ export class RhythmGame {
     const { duration, spacingFrom, spacingTo } = TEXT.grade;
     this.clearGrade();
     element.textContent = text;
-    element.style.color = GRADE_COLORS[grade];
+    element.style.color =
+      grade === 'perfect' ? shade(this.options.chart.theme.accent, PERFECT_TINT) : GRADE_COLORS[grade];
     // Letter spacing also trails the last letter, so pad the front to stay centered
     const frame = (spacing: number, opacity: number) => ({
       letterSpacing: `${spacing}em`,
@@ -436,6 +518,12 @@ export class RhythmGame {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === 'Escape') return void this.exit();
     if (event.repeat) return;
+    if (this.phase === 'results') return this.results!.key(event);
+    if (this.phase === 'outro') {
+      event.preventDefault();
+      return this.skipOutro();
+    }
+    if (this.phase === 'reopening') return;
     if (event.code === 'BracketLeft') return this.adjustOffset(-OFFSET_STEP_MS);
     if (event.code === 'BracketRight') return this.adjustOffset(OFFSET_STEP_MS);
     const lane = LANE_CODES.indexOf(event.code);
@@ -452,6 +540,8 @@ export class RhythmGame {
   /** Basic tap and click support: the nearest lane takes the press. */
   private onPointerDown = (event: PointerEvent): void => {
     if (!this.ready || (event.target as HTMLElement).closest('button')) return;
+    if (this.phase === 'outro') return this.skipOutro();
+    if (this.phase !== 'play') return;
     const bounds = this.root.getBoundingClientRect();
     const x = event.clientX - bounds.left;
     const distances = this.field.lanes.map((_, lane) => Math.abs(this.target(lane).x - x));
@@ -482,9 +572,15 @@ export class RhythmGame {
     lines.widthScale = field.unit;
     // Effects are tied to line numbers, which may have just changed lanes
     lines.ripples.clear();
-    void lines.animateTo({ spacing: field.spacing, center: field.center }, 0);
     this.streaks.clear();
-    this.placeScore();
+    if (this.clearing) {
+      // The field is gathered at the side, or on its way there or back
+      if (this.phase === 'results') void this.gatherLines(0);
+      this.placeResults();
+    } else {
+      void lines.animateTo({ spacing: field.spacing, center: field.center }, 0);
+      this.placeScore();
+    }
   };
 
   /** Work out lane positions and sizes for the current window. */
@@ -526,6 +622,11 @@ export class RhythmGame {
     return this.size.height * HIT_ANCHOR;
   }
 
+  /** Where the pads are drawn: on the hit line, until they sink away. */
+  private padAlong(): number {
+    return this.hitAlong() + this.cleared ** 2 * RESULTS.sink * this.field.unit;
+  }
+
   private target(lane: number) {
     const { lines } = this.options;
     return lines.toScreen(lines.pointOnLine(this.field.lanes[lane], this.hitAlong()));
@@ -565,8 +666,17 @@ export class RhythmGame {
     }
 
     if (this.ready) {
-      this.overlayAlpha = Math.min(this.overlayAlpha + dt / OVERLAY_FADE_SECONDS, 1);
-      this.draw(time, dt, this.size.height);
+      if (this.clearing) {
+        this.cleared = Math.min(this.cleared + dt / RESULTS.clear, 1);
+        this.overlayAlpha = Math.min(this.overlayAlpha, 1 - this.cleared);
+      } else {
+        this.overlayAlpha = Math.min(this.overlayAlpha + dt / OVERLAY_FADE_SECONDS, 1);
+      }
+      // Once the pads are gone only the lines remain
+      if (this.cleared < 1) this.draw(time, dt, this.size.height);
+      else lines.renderLights();
+    } else {
+      lines.renderLights();
     }
     this.frameId = requestAnimationFrame(this.tick);
   };
@@ -754,12 +864,12 @@ export class RhythmGame {
       const held = this.held.has(lane);
       const lift = padHeight(lane);
       const color = this.laneColor(lane);
-      block(bar(lane, hitAlong, targetWidth, targetDepth), lift, shade(color, -0.7), shade(color, held ? -0.55 : -0.88));
+      block(bar(lane, this.padAlong(), targetWidth, targetDepth), lift, shade(color, -0.7), shade(color, held ? -0.55 : -0.88));
       ctx.lineWidth = 2 * unit;
       ctx.strokeStyle = held ? shade(color, 0.4) : `rgba(${color}, 0.7)`;
       ctx.stroke();
       ctx.fillStyle = held ? '#ffffff' : `rgb(${color})`;
-      ctx.fillText(LANE_LABELS[lane], x, y - lift + unit);
+      ctx.fillText(LANE_LABELS[lane], x, y - lift + unit + this.padAlong() - hitAlong);
     });
 
     // Furthest first, so nearer blocks overlap the ones behind them

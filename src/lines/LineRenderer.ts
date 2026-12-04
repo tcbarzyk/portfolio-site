@@ -232,10 +232,15 @@ export class LineRenderer {
     this.poseTween.advance(dt);
     const t = this.poseTween.value;
     const mix = (key: keyof Pose) => this.fromPose[key] + (this.toPose[key] - this.fromPose[key]) * t;
+    const spacing = mix('spacing');
+    // Ease where line 0 sits rather than `center` itself, so that every line travels
+    // straight to its place even while the spacing changes
+    const from = this.fromPose.center * this.fromPose.spacing;
+    const to = this.toPose.center * this.toPose.spacing;
     this.pose = {
       angle: mix('angle'),
-      spacing: mix('spacing'),
-      center: mix('center'),
+      spacing,
+      center: t === 1 || spacing === 0 ? this.toPose.center : (from + (to - from) * t) / spacing,
       emphasis: mix('emphasis'),
       tilt: mix('tilt'),
     };
