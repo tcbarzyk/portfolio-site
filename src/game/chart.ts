@@ -24,7 +24,7 @@ export interface Chart {
   /** Stable name that best scores are saved under. */
   id: string;
   title: string;
-  difficulty: 'easy' | 'medium' | 'hard';
+  difficulty: 'easy' | 'medium' | 'hard' | 'insane';
   audio: string;
   bpm: number;
   beatsPerBar: number;

@@ -40,6 +40,17 @@
   pointer-events: none;
 }
 
+/* Low power: the score and progress dim along with the field */
+.game.paused > :is(.game-score, .game-progress, .game-offset) {
+  opacity: 0.35;
+}
+
+/* While paused the pads are the menu */
+.game.paused > :is(.game-exit, .game-auto) {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Printed to the right of the gathered lines, in the level select's terminal style */
 .results {
   position: absolute;
@@ -189,15 +200,27 @@
   border-color: #ffffff;
 }
 
+/* A quiet hint, which can still be clicked */
 .game-exit {
   position: absolute;
   top: 1rem;
   left: 1rem;
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: 1.1rem;
+  color: inherit;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.game-exit:hover {
+  opacity: 0.9;
 }
 
 .game-auto {
   position: absolute;
-  top: 4rem;
+  top: 3.25rem;
   left: 1rem;
 }
 
@@ -250,11 +273,16 @@
   opacity: 0.75;
 }
 
+.score-value,
+.score-value * {
+  font-family: 'Oxanium', 'IBM Plex Sans', sans-serif;
+}
+
 .score-value {
   display: flex;
   justify-content: flex-end;
   font-size: calc(1.6rem * var(--unit));
-  font-weight: 700;
+  font-weight: 300;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   transform-origin: 100% 50%;
@@ -315,8 +343,8 @@
   position: absolute;
   bottom: 0.75rem;
   left: 1rem;
-  font-size: 0.8rem;
-  opacity: 0.5;
+  font-size: 1.1rem;
+  opacity: 0.55;
   white-space: pre;
 }
 

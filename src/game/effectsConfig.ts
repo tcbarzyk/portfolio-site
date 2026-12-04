@@ -141,6 +141,8 @@ export const MENU = {
 
 /** The end of a song: the field gathers to the left and the results print beside it. */
 export const RESULTS = {
+  /** An S rank takes this tint in place of the song's color. */
+  gold: '250, 204, 21',
   /** Seconds the field is left alone so the last hit can finish. */
   linger: 1,
   /** Seconds for the pads to sink away, then for the lines to gather. */
@@ -157,6 +159,26 @@ export const RESULTS = {
   delay: { typing: 45, line: 170, pixel: 34 },
   /** Bars in the timing chart. */
   bins: 21,
+};
+
+/** Pausing: the field powers down around a symbol lying on its middle lanes, and the pads become the menu. */
+export const PAUSE = {
+  /** Seconds for the symbol to settle onto the field, or to clear it. */
+  settleSeconds: 0.45,
+  /** Brightness of the frozen notes. */
+  dimmed: 0.25,
+  /** How much of the light is taken out of the lines and their glow. */
+  veil: 0.5,
+  /**
+   * A bar lies along each of the two middle lanes. Rows are shares of the window
+   * height, `width` a share of the gap between lanes.
+   */
+  symbol: { top: 0.13, bottom: 0.48, width: 0.46, alpha: 0.5, color: '150, 154, 164' },
+  label: { row: 0.54, size: 15, spacing: 0.6, color: '#8b909c', alpha: 0.8 },
+  /** Beats the song backs up on resuming, and how many of the last ones are counted aloud. */
+  rewindBeats: 4,
+  countFrom: 3,
+  count: { size: 220, alpha: 0.75 },
 };
 
 /** How the playing field is viewed. */
@@ -202,6 +224,12 @@ export const COLOR = {
 };
 
 /** The combo number and the timing word. */
+/**
+ * The in-game numbers, in an angular face. `weight` is used where it stays fixed;
+ * the combo has its own steps. Also named in game.css for the score.
+ */
+export const NUMERALS = { family: "'Oxanium', 'IBM Plex Sans', sans-serif", weight: 300 };
+
 export const TEXT = {
   combo: {
     /** Smallest streak that is shown. */
@@ -219,8 +247,8 @@ export const TEXT = {
      */
     milestones: { early: [10, 25], every: 50 },
     /** Brightness and font weight before the first milestone, then after each. */
-    alpha: [0.16, 0.24, 0.32, 0.4],
-    weights: [300, 400, 700, 900],
+    alpha: [0.24, 0.34, 0.46, 0.58],
+    weights: [300, 400, 600, 700],
     /** Extra size gained per milestone. */
     growth: 0.07,
     pulse: 0.12,

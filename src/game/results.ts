@@ -16,6 +16,8 @@ export interface Results {
   accuracy: number;
   rank: Rank;
   maxCombo: number;
+  /** The longest streak the song allows: every note, plus the end of every hold. */
+  fullCombo: number;
   notes: number;
   counts: Record<Grade, number>;
   holds: { completed: number; total: number };
@@ -47,6 +49,7 @@ export function summarize(judge: Judge): Results {
     accuracy,
     rank: rankFor(accuracy),
     maxCombo: judge.maxCombo,
+    fullCombo: notes.length + holds.length,
     notes: notes.length,
     counts: { ...judge.counts },
     holds: { completed: holds.filter((note) => note.hold!.state === 'completed').length, total: holds.length },

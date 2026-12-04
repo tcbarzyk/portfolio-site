@@ -8,6 +8,8 @@ export const RELEASE_GRACE = 0.1;
 const HOLD_POINTS_PER_SECOND = 100;
 /** How long a finished note stays within reach, so it can still be drawn leaving. */
 const LINGER_SECONDS = 2;
+/** After a pause, how long past where the song stopped a hold may be picked up again. */
+export const REGRAB_SECONDS = 0.35;
 
 export interface TimedNote {
   time: number;
@@ -26,6 +28,8 @@ export interface Hold {
   state: 'waiting' | 'holding' | 'completed' | 'dropped';
   /** How far into the note the player has been credited, in song seconds. */
   heldUntil: number;
+  /** Set while a pause has interrupted the hold: where it resumes, and whether its key is down again. */
+  resume?: { at: number; held: boolean };
 }
 
 export interface Hit {
@@ -43,6 +47,8 @@ export class Judge {
   private readonly errors: number[] = [];
   /** Index of the earliest note that may still matter. */
   private first = 0;
+  /** Holds a pause has interrupted. After rewinding they can lie further ahead than `near` looks. */
+  private interrupted: TimedNote[] = [];
 
   get score(): number {
     return Math.round(this.points);
@@ -83,8 +89,17 @@ export class Judge {
 
   /** End a hold in this lane, if there is one. Returns the note it ended. */
   release(lane: number, time: number): TimedNote | null {
-    const note = this.near(time, HIT_WINDOWS.good).find((n) => n.lane === lane && n.hold?.state === 'holding');
+    const note =
+      this.interruptedIn(lane) ??
+      this.near(time, HIT_WINDOWS.good).find((n) => n.lane === lane && n.hold?.state === 'holding');
     if (!note?.hold) return null;
+    const { resume } = note.hold;
+    if (resume) {
+      // Letting go before the song has caught up costs nothing, it just needs pressing again
+      if (time < resume.at) resume.held = false;
+      if (time < resume.at || !resume.held) return null;
+      delete note.hold.resume;
+    }
     this.credit(note, time);
     if (time >= note.hold.end - RELEASE_GRACE) {
       this.complete(note);
@@ -95,25 +110,60 @@ export class Judge {
     return note;
   }
 
+  /** Set the holds in progress aside for a pause at `time`; each must be picked up again. */
+  suspend(time: number): void {
+    this.interrupted = this.notes.slice(this.first).filter((note) => note.hold?.state === 'holding');
+    for (const note of this.interrupted) {
+      const hold = note.hold!;
+      hold.resume = { at: Math.max(hold.resume?.at ?? time, hold.heldUntil), held: false };
+    }
+  }
+
+  /** A key pressed again for an interrupted hold. Returns the note it picked up. */
+  regrab(lane: number): TimedNote | null {
+    const note = this.interruptedIn(lane);
+    if (!note || note.hold!.resume!.held) return null;
+    note.hold!.resume!.held = true;
+    return note;
+  }
+
+  private interruptedIn(lane: number): TimedNote | undefined {
+    return this.interrupted.find((note) => note.lane === lane && note.hold!.resume);
+  }
+
   /**
    * Advance to `time`: miss notes that can no longer be hit, score the holds in
    * progress and complete those that have reached their end.
    */
-  update(time: number): { missed: TimedNote[]; completed: TimedNote[] } {
+  update(time: number): { missed: TimedNote[]; completed: TimedNote[]; dropped: TimedNote[] } {
     // Holds pressed early start slightly in the future
     const near = this.near(time, HIT_WINDOWS.good);
     const missed = near.filter((n) => n.grade === null && time - n.time > HIT_WINDOWS.good);
     for (const note of missed) this.record(note, 'miss');
     const completed: TimedNote[] = [];
+    const dropped: TimedNote[] = [];
     for (const note of near) {
       if (note.hold?.state !== 'holding') continue;
+      const { resume } = note.hold;
+      if (resume) {
+        if (time < resume.at) continue;
+        if (!resume.held) {
+          if (time <= resume.at + REGRAB_SECONDS) continue;
+          delete note.hold.resume;
+          note.hold.state = 'dropped';
+          this.combo = 0;
+          dropped.push(note);
+          continue;
+        }
+        delete note.hold.resume;
+      }
       this.credit(note, time);
       if (time >= note.hold.end) {
         this.complete(note);
         completed.push(note);
       }
     }
-    return { missed, completed };
+    return { missed, completed, dropped };
   }
 
   /** Timing error of every hit so far, in seconds; negative is early. */
@@ -139,13 +189,20 @@ export class Judge {
     // Releasing within the grace period earns the whole note
     this.credit(note, note.hold!.end);
     note.hold!.state = 'completed';
+    // Seeing a hold through counts toward the streak, on top of its head
+    this.extendCombo();
   }
 
   private record(note: TimedNote, grade: Grade): void {
     note.grade = grade;
     this.counts[grade]++;
     this.points += POINTS[grade];
-    this.combo = grade === 'miss' ? 0 : this.combo + 1;
+    if (grade === 'miss') this.combo = 0;
+    else this.extendCombo();
+  }
+
+  private extendCombo(): void {
+    this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
   }
 }

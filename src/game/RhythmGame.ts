@@ -2,11 +2,12 @@ import type { LineRenderer } from '../lines/LineRenderer';
 import { AutoPlayer } from './AutoPlayer';
 import { beatToSeconds, notePower, type Chart } from './chart';
 import { ComboNumeral } from './ComboNumeral';
-import { byPower, EFFECTS, HOLD, LANE_SHADING, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
+import { byPower, EFFECTS, HOLD, LANE_SHADING, NUMERALS, PAUSE, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
 import { HIT_WINDOWS, Judge, type Grade, type TimedNote } from './judge';
+import { PauseOverlay } from './PauseOverlay';
 import { summarize, type Results } from './results';
 import { ResultsScreen } from './ResultsScreen';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
@@ -19,6 +20,8 @@ import './game.css';
 
 const LANE_CODES = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
 const LANE_LABELS = ['D', 'F', 'J', 'K'];
+/** What each pad does while paused. J is left empty, keeping distance before quitting. */
+const PAUSE_ACTIONS = ['resume', 'retry', '', 'songs'] as const;
 const OVERLAY_FADE_SECONDS = 0.35;
 const OFFSET_STEP_MS = 5;
 const OFFSET_KEY = 'rhythm-offset-ms';
@@ -45,13 +48,21 @@ export class RhythmGame {
   private readonly root: HTMLDivElement;
   private readonly hud: Record<'score' | 'progress' | 'grade' | 'message' | 'offset', HTMLElement>;
   private readonly autoButton: HTMLButtonElement;
+  private readonly exitButton: HTMLButtonElement;
   private readonly abort = new AbortController();
 
   private buffer: AudioBuffer | null = null;
   private judge = new Judge([]);
   private playing = false;
   /** `outro` runs from the last note to the results; `reopening` from retry back to play. */
-  private phase: 'play' | 'outro' | 'results' | 'reopening' = 'play';
+  private phase: 'play' | 'paused' | 'outro' | 'results' | 'reopening' = 'play';
+  private readonly pause = new PauseOverlay();
+  /** Song position where the last pause stopped. */
+  private pausedAt = 0;
+  /** Beat the count back in lands on, in song seconds, while it is running. */
+  private countTo: number | null = null;
+  /** Lanes whose keys are physically down, whatever the game makes of them. */
+  private readonly keysDown = new Set<number>();
   /** 0 with the playing field in place, 1 once its pads have sunk away. */
   private cleared = 0;
   private clearing = false;
@@ -91,7 +102,7 @@ export class RhythmGame {
     this.root = document.createElement('div');
     this.root.className = 'game';
     this.root.innerHTML = `
-      <button class="game-button game-exit" type="button">Songs (Esc)</button>
+      <button class="game-exit" type="button">press esc to go back</button>
       <button class="game-button game-auto" type="button" aria-pressed="false">Auto: off</button>
       <div class="game-progress" data-hud="progress"></div>
       <div class="game-score">
@@ -117,6 +128,7 @@ export class RhythmGame {
     this.scoreBox = this.root.querySelector<HTMLElement>('.game-score')!;
     this.score = new ScoreCounter(this.hud.score, this.root.querySelector<HTMLElement>('.score-body')!);
     this.autoButton = this.root.querySelector<HTMLButtonElement>('.game-auto')!;
+    this.exitButton = this.root.querySelector<HTMLButtonElement>('.game-exit')!;
   }
 
   async start(): Promise<void> {
@@ -131,12 +143,19 @@ export class RhythmGame {
     window.addEventListener('keyup', this.onKeyUp, { signal });
     window.addEventListener('resize', this.onResize, { signal });
     // Key releases are not delivered once the window loses focus
-    window.addEventListener('blur', this.releaseAll, { signal });
+    window.addEventListener('blur', this.onBlur, { signal });
     window.addEventListener('pointerup', this.onPointerUp, { signal });
     window.addEventListener('pointercancel', this.onPointerUp, { signal });
-    document.addEventListener('visibilitychange', this.onVisibility, { signal });
     this.root.addEventListener('pointerdown', this.onPointerDown, { signal });
-    this.root.querySelector('.game-exit')!.addEventListener('click', () => this.exit(), { signal });
+    this.exitButton.addEventListener(
+      'click',
+      () => {
+        this.exitButton.blur();
+        if (this.canPause()) this.pauseGame();
+        else void this.exit();
+      },
+      { signal },
+    );
     this.autoButton.addEventListener('click', () => this.toggleAuto(), { signal });
 
     this.showOffset();
@@ -175,6 +194,8 @@ export class RhythmGame {
   private async load(): Promise<AudioBuffer | null> {
     try {
       await this.options.context.resume();
+      // The canvas can't ask for a font by drawing with it in time for the first number
+      for (const weight of [NUMERALS.weight, ...TEXT.combo.weights]) void document.fonts.load(`${weight} 100px Oxanium`);
       return await this.player.load(this.options.chart.audio);
     } catch (error) {
       console.error(error);
@@ -207,9 +228,62 @@ export class RhythmGame {
     this.options.lines.ripples.clear();
     this.playing = true;
     this.phase = 'play';
+    this.countTo = null;
+    this.pausedAt = 0;
+    this.pause.reset();
+    this.root.classList.remove('paused');
+    this.exitButton.textContent = 'press esc to pause';
     this.clearGrade();
     this.updateStats();
     this.player.play(this.buffer);
+  }
+
+  private canPause(): boolean {
+    return this.playing && this.phase === 'play';
+  }
+
+  /** Stop the song where it is. */
+  private pauseGame(): void {
+    if (!this.canPause()) return;
+    const now = this.songTime(performance.now());
+    // Pausing again during the count back in keeps the original stopping point
+    this.pausedAt = this.countTo === null ? now : Math.max(now, this.pausedAt);
+    this.countTo = null;
+    this.phase = 'paused';
+    this.player.stop();
+    this.judge.suspend(this.pausedAt);
+    if (!this.auto) this.held.clear();
+    this.pointers.clear();
+    this.bursts.clear();
+    this.streaks.clear();
+    this.options.lines.ripples.clear();
+    this.clearGrade();
+    this.updateStats();
+    this.hud.message.textContent = '';
+    this.root.classList.add('paused');
+  }
+
+  /** Back the song up a little and count back in on its beat. */
+  private resumeGame(): void {
+    if (this.phase !== 'paused' || !this.buffer) return;
+    const { chart } = this.options;
+    const beat = 60 / chart.bpm;
+    const first = beatToSeconds(chart, 0);
+    this.countTo = first + Math.floor((this.pausedAt - first) / beat) * beat;
+    this.phase = 'play';
+    this.root.classList.remove('paused');
+    this.player.play(this.buffer, this.countTo - PAUSE.rewindBeats * beat + this.offsetMs / 1000);
+    // Keys already down pick their holds straight back up
+    const down = this.auto ? LANE_CODES.map((_, lane) => lane) : [...this.keysDown];
+    for (const lane of down) {
+      if (this.judge.regrab(lane)) this.held.add(lane);
+    }
+  }
+
+  private choose(action: (typeof PAUSE_ACTIONS)[number]): void {
+    if (action === 'resume') this.resumeGame();
+    else if (action === 'retry') this.begin();
+    else if (action === 'songs') void this.exit();
   }
 
   private finish(): void {
@@ -323,7 +397,7 @@ export class RhythmGame {
   private strike(lane: number, time: number): void {
     this.held.add(lane);
     this.pads[lane].strike();
-    if (!this.playing) return;
+    if (!this.playing || this.judge.regrab(lane)) return;
     const before = this.judge.score;
     const hit = this.judge.press(lane, time);
     if (!hit) return;
@@ -336,7 +410,7 @@ export class RhythmGame {
   private release(lane: number, timestamp: number): void {
     if (this.auto) return;
     this.held.delete(lane);
-    if (!this.playing) return;
+    if (!this.playing || this.phase === 'paused') return;
     const note = this.judge.release(lane, this.songTime(timestamp));
     if (!note) return;
     if (note.hold!.state === 'completed') {
@@ -347,6 +421,12 @@ export class RhythmGame {
     }
     this.updateStats();
   }
+
+  /** Key releases are not delivered to a window without focus, so let go of everything. */
+  private onBlur = (): void => {
+    this.keysDown.clear();
+    this.releaseAll();
+  };
 
   private releaseAll = (): void => {
     // The auto player manages its own pads
@@ -434,7 +514,7 @@ export class RhythmGame {
     const time = this.songTime(performance.now());
     const near = this.judge.near(time, HIT_WINDOWS.good);
     this.field.lanes.forEach((line, lane) => {
-      const note = near.find((n) => n.lane === lane && n.hold?.state === 'holding');
+      const note = near.find((n) => n.lane === lane && n.hold?.state === 'holding' && !n.hold.resume);
       if (!note) return lines.ripples.release(line);
       lines.ripples.hold(line, holdGlow(this.laneColor(lane)));
       const { amplitude, frequency, span, neighbors, falloff, kick } = HOLD.shake;
@@ -516,8 +596,21 @@ export class RhythmGame {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.code === 'Escape') return void this.exit();
+    const lane = LANE_CODES.indexOf(event.code);
+    if (lane !== -1) this.keysDown.add(lane);
     if (event.repeat) return;
+    if (this.phase === 'paused') {
+      if (event.code === 'Escape' || event.code === 'KeyP' || event.code === 'Enter') {
+        event.preventDefault();
+        return this.resumeGame();
+      }
+      if (lane !== -1) return this.choose(PAUSE_ACTIONS[lane]);
+    }
+    if (event.code === 'KeyP' && this.phase === 'play') return this.pauseGame();
+    if (event.code === 'Escape') {
+      if (this.canPause()) return this.pauseGame();
+      return void this.exit();
+    }
     if (this.phase === 'results') return this.results!.key(event);
     if (this.phase === 'outro') {
       event.preventDefault();
@@ -526,7 +619,6 @@ export class RhythmGame {
     if (this.phase === 'reopening') return;
     if (event.code === 'BracketLeft') return this.adjustOffset(-OFFSET_STEP_MS);
     if (event.code === 'BracketRight') return this.adjustOffset(OFFSET_STEP_MS);
-    const lane = LANE_CODES.indexOf(event.code);
     if (lane === -1 || !this.ready) return;
     event.preventDefault();
     this.press(lane, event.timeStamp);
@@ -534,13 +626,16 @@ export class RhythmGame {
 
   private onKeyUp = (event: KeyboardEvent): void => {
     const lane = LANE_CODES.indexOf(event.code);
-    if (lane !== -1) this.release(lane, event.timeStamp);
+    if (lane === -1) return;
+    this.keysDown.delete(lane);
+    this.release(lane, event.timeStamp);
   };
 
   /** Basic tap and click support: the nearest lane takes the press. */
   private onPointerDown = (event: PointerEvent): void => {
     if (!this.ready || (event.target as HTMLElement).closest('button')) return;
     if (this.phase === 'outro') return this.skipOutro();
+    if (this.phase === 'paused') return this.clickPad(event);
     if (this.phase !== 'play') return;
     const bounds = this.root.getBoundingClientRect();
     const x = event.clientX - bounds.left;
@@ -550,17 +645,25 @@ export class RhythmGame {
     this.press(lane, event.timeStamp);
   };
 
+  /** While paused only a click on a pad itself counts. */
+  private clickPad(event: PointerEvent): void {
+    const bounds = this.root.getBoundingClientRect();
+    const x = event.clientX - bounds.left;
+    const y = event.clientY - bounds.top;
+    const halfWidth = (this.field.laneGap * SIZE.targetWidth) / 2;
+    const halfHeight = SIZE.targetDepth * this.field.unit;
+    const lane = this.field.lanes.findIndex((_, i) => {
+      const pad = this.target(i);
+      return Math.abs(pad.x - x) <= halfWidth && Math.abs(pad.y - y) <= halfHeight;
+    });
+    if (lane !== -1) this.choose(PAUSE_ACTIONS[lane]);
+  }
+
   private onPointerUp = (event: PointerEvent): void => {
     const lane = this.pointers.get(event.pointerId);
     if (lane === undefined) return;
     this.pointers.delete(event.pointerId);
     this.release(lane, event.timeStamp);
-  };
-
-  private onVisibility = (): void => {
-    const { context } = this.options;
-    // Suspending freezes the audio clock, so the notes pause along with the song
-    void (document.hidden ? context.suspend() : context.resume());
   };
 
   private onResize = (): void => {
@@ -641,8 +744,10 @@ export class RhythmGame {
     // Lights are drawn later so they show on top of hold tails
     lines.render({ lights: false });
 
-    const time = this.playing ? this.songTime(performance.now()) : 0;
-    if (this.playing) {
+    const paused = this.phase === 'paused';
+    const time = !this.playing ? 0 : paused ? this.pausedAt : this.songTime(performance.now());
+    if (this.countTo !== null && time >= this.countTo) this.countTo = null;
+    if (this.playing && !paused) {
       if (this.auto) {
         this.autoPlayer.update(
           time,
@@ -652,14 +757,15 @@ export class RhythmGame {
           (lane) => this.held.delete(lane),
         );
       }
-      const { missed, completed } = this.judge.update(time);
+      const { missed, completed, dropped } = this.judge.update(time);
       if (missed.length > 0) this.showGrade('miss', 'miss');
-      for (const note of missed) this.dimLane(note.lane);
+      if (dropped.length > 0) this.showGrade('miss', 'released early');
+      for (const note of [...missed, ...dropped]) this.dimLane(note.lane);
       for (const note of completed) this.finishHold(note);
       this.updateStats();
       this.lightHolds();
       const untilFirst = beatToSeconds(chart, chart.notes[0].beat) - time;
-      this.hud.message.textContent = untilFirst > 0 ? 'Press D F J K as each note reaches its target\nKeep holding while a note has a tail' : '';
+      this.hud.message.textContent = untilFirst > 0 && this.countTo === null ? 'Press D F J K as each note reaches its target\nKeep holding while a note has a tail' : '';
       const end = beatToSeconds(chart, chart.endBeat);
       this.hud.progress.style.transform = `scaleX(${Math.min(Math.max(time / end, 0), 1)})`;
       if (time >= end) this.finish();
@@ -745,7 +851,11 @@ export class RhythmGame {
     ctx.restore();
   }
 
-  private draw(time: number, dt: number, height: number): void {
+  private draw(time: number, frame: number, height: number): void {
+    const paused = this.phase === 'paused';
+    this.pause.update(frame, paused);
+    // Effects hold still while paused; the pads keep moving
+    const dt = paused ? 0 : frame;
     this.bursts.update(dt);
     this.combo.update(dt);
     for (const streak of this.streaks.update(dt)) {
@@ -755,11 +865,11 @@ export class RhythmGame {
     const approach = this.options.lines.tilt === 0 ? VIEW.approach.flat : VIEW.approach.tilted;
     // Everything that could be on screen, without walking the whole song
     const notes = this.playing ? this.judge.near(time, approach) : [];
-    const activeHolds = notes.filter((note) => note.hold?.state === 'holding');
+    const activeHolds = notes.filter((note) => note.hold?.state === 'holding' && !note.hold.resume);
     const held = activeHolds[0];
-    this.score.surge(held ? this.laneColor(held.lane) : null, dt);
+    this.score.surge(held ? this.laneColor(held.lane) : null, frame);
     for (const note of this.holds.update(dt, time, activeHolds, this.pulseInterval())) this.pulseHold(note);
-    this.pads.forEach((pad, lane) => pad.update(dt, this.held.has(lane)));
+    this.pads.forEach((pad, lane) => pad.update(frame, !paused && this.held.has(lane)));
 
     const { lines } = this.options;
     const ctx = lines.overlayContext();
@@ -807,8 +917,13 @@ export class RhythmGame {
 
     lines.renderLights();
     lines.overlayContext();
+    this.pause.drawVeil(ctx, this.size.width, height);
 
     this.drawPillars(ctx, height);
+
+    /** The frozen notes fade back while paused. */
+    const noteAlpha = this.overlayAlpha * (1 - (1 - PAUSE.dimmed) * this.pause.amount);
+    ctx.globalAlpha = noteAlpha;
 
     // Tails are solid and drawn over the lines and their light, which would
     // otherwise stripe them. Targets and note heads still go on top.
@@ -818,7 +933,8 @@ export class RhythmGame {
       if (note.time - time > approach) break;
       const holding = hold.state === 'holding';
       // A held tail drains into the target; a dropped one keeps what was left
-      const from = holding ? time : hold.state === 'dropped' ? hold.heldUntil : note.time;
+      // One interrupted by a pause waits where it left off until the song gets back there
+      const from = holding ? Math.max(time, hold.resume?.at ?? time) : hold.state === 'dropped' ? hold.heldUntil : note.time;
       const near = alongAt(from);
       const far = Math.max(alongAt(hold.end), farEnd - noteDepth);
       if (far > bottomEdge || near < far) continue;
@@ -852,25 +968,47 @@ export class RhythmGame {
       this.holds.drawField(holdView, note, this.laneColor(note.lane), this.pulseInterval());
     }
 
+    const accent = this.options.chart.theme.accent;
+    const view = { tilt: lines.tilt, pivotY: height * (0.5 + HIT_ANCHOR), height };
+    const countY = height * TEXT.combo.y;
     // Over the tails, which are solid and would hide it, but under pads and notes
-    this.combo.draw(ctx, this.size.width / 2, height * TEXT.combo.y, unit, this.options.chart.theme.accent, this.overlayAlpha, {
-      tilt: lines.tilt,
-      pivotY: height * (0.5 + HIT_ANCHOR),
-      height,
-    });
-
-    lanes.forEach((_, lane) => {
-      const { x, y } = this.target(lane);
-      const held = this.held.has(lane);
-      const lift = padHeight(lane);
-      const color = this.laneColor(lane);
-      block(bar(lane, this.padAlong(), targetWidth, targetDepth), lift, shade(color, -0.7), shade(color, held ? -0.55 : -0.88));
-      ctx.lineWidth = 2 * unit;
-      ctx.strokeStyle = held ? shade(color, 0.4) : `rgba(${color}, 0.7)`;
-      ctx.stroke();
-      ctx.fillStyle = held ? '#ffffff' : `rgb(${color})`;
-      ctx.fillText(LANE_LABELS[lane], x, y - lift + unit + this.padAlong() - hitAlong);
-    });
+    const beat = 60 / this.options.chart.bpm;
+    const count = this.countTo === null ? 0 : Math.ceil((this.countTo - time) / beat);
+    if (count >= 1 && count <= PAUSE.countFrom) {
+      this.pause.drawCount(ctx, count, this.size.width / 2, countY, unit, accent, view);
+      lines.overlayContext();
+    } else if (this.countTo === null) {
+      this.combo.draw(ctx, this.size.width / 2, countY, unit, accent, this.overlayAlpha * (1 - this.pause.amount), view);
+    }
+    const drawPads = () => {
+      lanes.forEach((_, lane) => {
+        const { x, y } = this.target(lane);
+        const held = !paused && this.held.has(lane);
+        const lift = padHeight(lane);
+        const color = this.laneColor(lane);
+        const empty = paused && !PAUSE_ACTIONS[lane];
+        ctx.globalAlpha = this.overlayAlpha;
+        block(bar(lane, this.padAlong(), targetWidth, targetDepth), lift, shade(color, -0.7), shade(color, held ? -0.55 : -0.88));
+        ctx.lineWidth = 2 * unit;
+        ctx.strokeStyle = held ? shade(color, 0.4) : `rgba(${color}, ${empty ? 0.2 : paused ? 0.5 : 0.7})`;
+        ctx.stroke();
+        ctx.fillStyle = held ? '#ffffff' : `rgb(${color})`;
+        const labelY = y - lift + unit + this.padAlong() - hitAlong;
+        if (!paused) return ctx.fillText(LANE_LABELS[lane], x, labelY);
+        if (empty) return;
+        ctx.save();
+        ctx.font = `700 ${Math.round(15 * unit)}px 'IBM Plex Sans', sans-serif`;
+        ctx.letterSpacing = `${3 * unit}px`;
+        ctx.fillText(PAUSE_ACTIONS[lane].toUpperCase(), x, labelY);
+        // The key moves under the pad
+        ctx.globalAlpha = 0.6 * this.overlayAlpha;
+        ctx.fillText(LANE_LABELS[lane], x, y + targetDepth / 2 + 28 * unit);
+        ctx.restore();
+      });
+    };
+    // While paused they are the menu, so they are drawn last, over any frozen notes
+    if (!paused) drawPads();
+    ctx.globalAlpha = noteAlpha;
 
     // Furthest first, so nearer blocks overlap the ones behind them
     for (let i = notes.length - 1; i >= 0; i--) {
@@ -879,6 +1017,8 @@ export class RhythmGame {
       const holding = note.hold?.state === 'holding';
       // Hit notes disappear, except a held head, which stays locked on its pad
       if ((note.grade === 'perfect' || note.grade === 'good') && !holding) continue;
+      // No head for a hold on the pause menu, or one the song has yet to get back to
+      if (holding && (paused || time < (note.hold!.resume?.at ?? time))) continue;
       const along = holding ? hitAlong : alongAt(note.time);
       if (along > bottomEdge) continue;
       const corners = bar(note.lane, along, noteWidth, noteDepth);
@@ -897,6 +1037,12 @@ export class RhythmGame {
     }
 
     this.drawSnaps(ctx, noteWidth, (lane, width, thickness) => bar(lane, hitAlong, width, noteDepth * thickness));
+
+    ctx.globalAlpha = this.overlayAlpha;
+    this.pause.drawSymbol(lines, this.field, height, this.overlayAlpha);
+    this.pause.drawLabel(ctx, this.size.width / 2, height, unit, this.overlayAlpha, view);
+    lines.overlayContext();
+    if (paused) drawPads();
 
     if (this.scoreAnchor) {
       const belowPad = (lane: number) => {

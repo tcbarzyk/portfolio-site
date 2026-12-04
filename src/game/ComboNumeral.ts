@@ -1,4 +1,4 @@
-import { TEXT } from './effectsConfig';
+import { NUMERALS, TEXT } from './effectsConfig';
 import { shade } from './shapes';
 
 /** How the field is viewed, so the number can lean along with it. */
@@ -112,19 +112,19 @@ export class ComboNumeral {
 
     if (this.value >= combo.showFrom) {
       const tier = this.tier;
-      const level = Math.min(tier, combo.weights.length - 1);
+      const level = Math.min(tier, combo.alpha.length - 1);
       const pulse = Math.max(1 - this.sincePulse / combo.pulseSeconds, 0) ** 2;
       const burst = Math.min(this.sinceMilestone / combo.milestoneSeconds, 1);
       // Size stops growing with the brightness, so a long streak stays on screen
       const scale = 1 + level * combo.growth + pulse * combo.pulse;
-      ctx.font = `${combo.weights[level]} ${size * scale}px 'IBM Plex Sans', sans-serif`;
+      ctx.font = `${combo.weights[level]} ${size * scale}px ${NUMERALS.family}`;
       ctx.fillStyle = shade(color, 0.35);
       ctx.globalAlpha = (combo.alpha[level] + pulse * 0.14) * opacity;
       ctx.fillText(String(this.value), x, y);
 
       // A milestone throws an outline of the number outward
       if (burst < 1) {
-        ctx.font = `${combo.weights[level]} ${size * (scale + burst * 0.7)}px 'IBM Plex Sans', sans-serif`;
+        ctx.font = `${combo.weights[level]} ${size * (scale + burst * 0.7)}px ${NUMERALS.family}`;
         ctx.strokeStyle = shade(color, 0.5);
         ctx.lineWidth = 2 * unit;
         ctx.globalAlpha = (1 - burst) * 0.7 * opacity;
@@ -141,9 +141,9 @@ export class ComboNumeral {
     const progress = age / combo.breakSeconds;
     const eased = 1 - (1 - progress) ** 3;
     const height = size / combo.slices;
-    ctx.font = `700 ${size}px 'IBM Plex Sans', sans-serif`;
+    ctx.font = `${combo.weights[1]} ${size}px ${NUMERALS.family}`;
     ctx.fillStyle = 'rgb(255, 107, 107)';
-    ctx.globalAlpha = 0.45 * (1 - progress) * opacity;
+    ctx.globalAlpha = 0.65 * (1 - progress) * opacity;
     for (let i = 0; i < combo.slices; i++) {
       const direction = i % 2 === 0 ? -1 : 1;
       const dx = direction * eased * size * (0.25 + (i % 3) * 0.12);
@@ -162,7 +162,7 @@ export class ComboNumeral {
  * Draw a flat layer centered on a point, narrowing it strip by strip toward the
  * horizon. Canvas has no perspective transform, so each strip gets its own width.
  */
-function bend(
+export function bend(
   ctx: CanvasRenderingContext2D,
   layer: HTMLCanvasElement,
   x: number,

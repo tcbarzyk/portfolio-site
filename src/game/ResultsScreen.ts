@@ -39,12 +39,12 @@ export class ResultsScreen {
     const { results, remark } = options;
     const { counts, holds, meanError } = results;
     const ms = Math.round(meanError * 1000);
-    const fullCombo = results.maxCombo === results.notes;
+    const fullCombo = results.maxCombo === results.fullCombo;
     const rows: [string, string, string?][] = [
       ['score', results.score.toLocaleString('en-US'), remark ?? undefined],
       // Rounded down, so nothing short of flawless reads as 100%
       ['accuracy', `${(Math.floor(results.accuracy * 1000) / 10).toFixed(1)}%`],
-      ['max combo', `${results.maxCombo} / ${results.notes}`, fullCombo ? 'full combo' : undefined],
+      ['max combo', `${results.maxCombo} / ${results.fullCombo}`, fullCombo ? 'full combo' : undefined],
       ['perfect', String(counts.perfect)],
       ['good', String(counts.good)],
       ['miss', String(counts.miss)],
@@ -55,6 +55,7 @@ export class ResultsScreen {
     const tallest = Math.max(...bins, 1);
 
     this.root.className = 'results';
+    if (results.rank === 'S') this.root.style.setProperty('--accent', RESULTS.gold);
     this.root.innerHTML = `
       <p class="results-command"><span></span></p>
       <p class="results-line pending">&gt; finished: ${options.title.toLowerCase()}</p>

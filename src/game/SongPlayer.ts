@@ -1,6 +1,9 @@
 /** Short silence before the audio starts. */
 const LEAD_IN_SECONDS = 0.5;
 const FADE_SECONDS = 0.3;
+/** Delay and fade-in when starting partway through a song. */
+const RESUME_DELAY_SECONDS = 0.05;
+const RESUME_FADE_SECONDS = 0.15;
 
 /** Plays one song and reports the position the listener is currently hearing. */
 export class SongPlayer {
@@ -16,15 +19,22 @@ export class SongPlayer {
     return this.context.decodeAudioData(await response.arrayBuffer());
   }
 
-  play(buffer: AudioBuffer): void {
+  /** Play from `from` seconds into the song; a negative position waits that long first. */
+  play(buffer: AudioBuffer, from = -LEAD_IN_SECONDS): void {
     this.stop();
     this.gain = this.context.createGain();
     this.gain.connect(this.context.destination);
     this.source = this.context.createBufferSource();
     this.source.buffer = buffer;
     this.source.connect(this.gain);
-    this.startAt = this.context.currentTime + LEAD_IN_SECONDS;
-    this.source.start(this.startAt);
+    const offset = Math.max(from, 0);
+    const when = this.context.currentTime + (from < 0 ? -from : RESUME_DELAY_SECONDS);
+    if (offset > 0) {
+      this.gain.gain.setValueAtTime(0, when);
+      this.gain.gain.linearRampToValueAtTime(1, when + RESUME_FADE_SECONDS);
+    }
+    this.startAt = when - offset;
+    this.source.start(when, offset);
   }
 
   stop(): void {
