@@ -12,6 +12,8 @@ const HIT_ANCHOR = 0.32;
 /** How long a note is visible before it reaches the hit line. */
 const APPROACH_SECONDS = 1.6;
 const FLASH_SECONDS = 0.25;
+const NOTE_RADIUS = 13;
+const TAIL_WIDTH = 14;
 const OVERLAY_FADE_SECONDS = 0.35;
 const OFFSET_STEP_MS = 5;
 const OFFSET_KEY = 'rhythm-offset-ms';
@@ -49,6 +51,8 @@ export class RhythmGame {
   private lastTimestamp: number | null = null;
   private offsetMs = readOffset();
   private readonly held = new Set<number>();
+  /** Lane each active mouse button or finger is pressing. */
+  private readonly pointers = new Map<number, number>();
   private readonly flashes: { lane: number; grade: Grade; age: number }[] = [];
 
   constructor(private readonly options: RhythmGameOptions) {
@@ -89,7 +93,10 @@ export class RhythmGame {
     window.addEventListener('keydown', this.onKeyDown, { signal });
     window.addEventListener('keyup', this.onKeyUp, { signal });
     window.addEventListener('resize', this.onResize, { signal });
-    window.addEventListener('blur', () => this.held.clear(), { signal });
+    // Key releases are not delivered once the window loses focus
+    window.addEventListener('blur', this.releaseAll, { signal });
+    window.addEventListener('pointerup', this.onPointerUp, { signal });
+    window.addEventListener('pointercancel', this.onPointerUp, { signal });
     document.addEventListener('visibilitychange', this.onVisibility, { signal });
     this.root.addEventListener('pointerdown', this.onPointerDown, { signal });
     this.root.querySelector('.game-exit')!.addEventListener('click', () => this.exit(), { signal });
@@ -139,7 +146,15 @@ export class RhythmGame {
     if (!this.buffer) return;
     const { chart } = this.options;
     const notes: TimedNote[] = chart.notes
-      .map((note) => ({ time: beatToSeconds(chart, note.beat), lane: note.lane, grade: null }))
+      .map((note): TimedNote => {
+        const time = beatToSeconds(chart, note.beat);
+        const timed: TimedNote = { time, lane: note.lane, grade: null };
+        if (note.length) {
+          const end = beatToSeconds(chart, note.beat + note.length);
+          timed.hold = { end, state: 'waiting', heldUntil: time };
+        }
+        return timed;
+      })
       .sort((a, b) => a.time - b.time);
     this.judge = new Judge(notes);
     this.flashes.length = 0;
@@ -156,9 +171,12 @@ export class RhythmGame {
     this.player.stop();
     const { counts, maxCombo, meanError } = this.judge;
     const ms = Math.round(meanError * 1000);
+    const holds = this.judge.notes.filter((note) => note.hold);
+    const completed = holds.filter((note) => note.hold!.state === 'completed').length;
     this.hud.grade.textContent = '';
     this.hud.message.textContent =
       `Perfect ${counts.perfect} · Good ${counts.good} · Miss ${counts.miss}\n` +
+      `Holds completed ${completed} of ${holds.length}\n` +
       `Best combo ${maxCombo}\n` +
       `Average timing ${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`;
     this.restartButton.hidden = false;
@@ -179,6 +197,22 @@ export class RhythmGame {
     this.showGrade(hit.grade, hit.grade + timing);
     this.updateStats();
   }
+
+  private release(lane: number, timestamp: number): void {
+    this.held.delete(lane);
+    if (!this.playing) return;
+    const note = this.judge.release(lane, this.songTime(timestamp));
+    if (!note) return;
+    if (note.hold!.state === 'completed') this.flashes.push({ lane, grade: 'perfect', age: 0 });
+    else this.showGrade('miss', 'released early');
+    this.updateStats();
+  }
+
+  private releaseAll = (): void => {
+    const now = performance.now();
+    for (const lane of [...this.held]) this.release(lane, now);
+    this.pointers.clear();
+  };
 
   private showGrade(grade: Grade, text: string): void {
     this.hud.grade.textContent = text;
@@ -217,7 +251,8 @@ export class RhythmGame {
   };
 
   private onKeyUp = (event: KeyboardEvent): void => {
-    this.held.delete(LANE_CODES.indexOf(event.code));
+    const lane = LANE_CODES.indexOf(event.code);
+    if (lane !== -1) this.release(lane, event.timeStamp);
   };
 
   /** Basic tap and click support: the nearest lane takes the press. */
@@ -227,8 +262,15 @@ export class RhythmGame {
     const x = event.clientX - bounds.left;
     const distances = this.lanes.map((_, lane) => Math.abs(this.target(lane).x - x));
     const lane = distances.indexOf(Math.min(...distances));
+    this.pointers.set(event.pointerId, lane);
     this.press(lane, event.timeStamp);
-    setTimeout(() => this.held.delete(lane), 100);
+  };
+
+  private onPointerUp = (event: PointerEvent): void => {
+    const lane = this.pointers.get(event.pointerId);
+    if (lane === undefined) return;
+    this.pointers.delete(event.pointerId);
+    this.release(lane, event.timeStamp);
   };
 
   private onVisibility = (): void => {
@@ -265,12 +307,12 @@ export class RhythmGame {
 
     const time = this.playing ? this.songTime(performance.now()) : 0;
     if (this.playing) {
-      if (this.judge.expire(time).length > 0) {
-        this.showGrade('miss', 'miss');
-        this.updateStats();
-      }
-      const untilFirst = beatToSeconds(chart, 8) - time;
-      this.hud.message.textContent = untilFirst > 0 ? 'Press D F J K as each note reaches its ring' : '';
+      const { missed, completed } = this.judge.update(time);
+      if (missed.length > 0) this.showGrade('miss', 'miss');
+      for (const note of completed) this.flashes.push({ lane: note.lane, grade: 'perfect', age: 0 });
+      this.updateStats();
+      const untilFirst = beatToSeconds(chart, chart.notes[0].beat) - time;
+      this.hud.message.textContent = untilFirst > 0 ? 'Press D F J K as each note reaches its ring\nKeep holding while a note has a tail' : '';
       if (time >= beatToSeconds(chart, chart.endBeat)) this.finish();
     }
 
@@ -291,12 +333,50 @@ export class RhythmGame {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = "500 13px 'IBM Plex Sans', sans-serif";
+
+    const notes = this.playing ? this.judge.notes : [];
+    const alongAt = (noteTime: number) => hitAlong - (noteTime - time) * speed;
+    const pointAt = (lane: number, along: number) =>
+      lines.toScreen(lines.pointOnLine(this.lanes[lane], along));
+    const segment = (lane: number, from: number, to: number, width: number, color: string) => {
+      const start = pointAt(lane, from);
+      const end = pointAt(lane, to);
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    };
+
+    // Tails go underneath the rings and note heads
+    for (const note of notes) {
+      const { hold, lane } = note;
+      if (!hold || hold.state === 'completed') continue;
+      if (note.time - time > APPROACH_SECONDS) break;
+      const holding = hold.state === 'holding';
+      // A held tail drains into the ring; a dropped one keeps what was left
+      const from = holding ? time : hold.state === 'dropped' ? hold.heldUntil : note.time;
+      const bottom = alongAt(from);
+      const top = Math.max(alongAt(hold.end), -height / 2 - TAIL_WIDTH);
+      if (top > height / 2 + TAIL_WIDTH || bottom < top) continue;
+      if (holding) segment(lane, -height / 2, height / 2, 3, 'rgba(255, 255, 255, 0.8)');
+      const color =
+        note.grade === 'miss' || hold.state === 'dropped'
+          ? 'rgba(255, 107, 107, 0.25)'
+          : holding
+            ? 'rgba(126, 231, 255, 0.85)'
+            : 'rgba(255, 255, 255, 0.4)';
+      segment(lane, Math.min(bottom, height / 2 + TAIL_WIDTH), top, TAIL_WIDTH, color);
+    }
+
     this.lanes.forEach((_, lane) => {
       const { x, y } = this.target(lane);
       const held = this.held.has(lane);
       ctx.beginPath();
       ctx.arc(x, y, 18, 0, Math.PI * 2);
-      ctx.fillStyle = held ? 'rgba(255, 255, 255, 0.25)' : 'rgba(11, 12, 16, 0.8)';
+      ctx.fillStyle = held ? '#3a3b40' : '#0b0c10';
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = held ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
@@ -305,19 +385,18 @@ export class RhythmGame {
       ctx.fillText(LANE_LABELS[lane], x, y + 1);
     });
 
-    if (this.playing) {
-      for (const note of this.judge.notes) {
-        if (note.grade === 'perfect' || note.grade === 'good') continue;
-        const until = note.time - time;
-        if (until > APPROACH_SECONDS) break;
-        const along = hitAlong - until * speed;
-        if (along > height / 2 + 20) continue;
-        const { x, y } = lines.toScreen(lines.pointOnLine(this.lanes[note.lane], along));
-        ctx.beginPath();
-        ctx.arc(x, y, 13, 0, Math.PI * 2);
-        ctx.fillStyle = note.grade === 'miss' ? 'rgba(255, 107, 107, 0.4)' : '#ffffff';
-        ctx.fill();
-      }
+    for (const note of notes) {
+      if (note.time - time > APPROACH_SECONDS) break;
+      const holding = note.hold?.state === 'holding';
+      // Hit notes disappear, except a held head, which stays locked on the ring
+      if ((note.grade === 'perfect' || note.grade === 'good') && !holding) continue;
+      const along = holding ? hitAlong : alongAt(note.time);
+      if (along > height / 2 + 20) continue;
+      const { x, y } = pointAt(note.lane, along);
+      ctx.beginPath();
+      ctx.arc(x, y, NOTE_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = note.grade === 'miss' ? 'rgba(255, 107, 107, 0.4)' : '#ffffff';
+      ctx.fill();
     }
 
     for (let i = this.flashes.length - 1; i >= 0; i--) {

@@ -3,6 +3,8 @@ export interface Note {
   beat: number;
   /** 0 is the leftmost lane. */
   lane: number;
+  /** Beats to keep holding. Omit for a tap note. */
+  length?: number;
 }
 
 export interface Chart {
@@ -28,18 +30,21 @@ export const prototypeChart: Chart = {
   audio: '/music/metronome-100bpm.mp3',
   bpm: 100,
   offset: 0.023,
-  endBeat: 68,
+  endBeat: 30,
   notes: [
-    // One lane, on the beat (beats 0-7 are the count-in)
-    ...phrase(8, 1, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
-    // Two lanes
-    ...phrase(24, 1, [1, 2, 1, 2, 1, 1, 2, null, 2, 1, 2, 1, 2, 2, 1, null]),
+    // One lane, then two (beats 0-3 are the count-in)
+    ...phrase(4, 1, [1, 1, 1, 2, 1, 2]),
     // Four lanes
-    ...phrase(40, 1, [0, 1, 2, 3, 3, 2, 1, 0, 0, 2, 1, 3, 0, 2, 1, 3]),
+    ...phrase(10, 1, [0, 1, 2, 3]),
     // Off-beats
-    ...phrase(56, 0.5, [0, null, 1, null, 2, 2, 3, null, 3, null, 2, null, 1, 1, 0, null]),
-    // Final chord
-    { beat: 64, lane: 0 },
-    { beat: 64, lane: 3 },
+    ...phrase(14, 0.5, [3, null, 2, null, 1, 1, 0, null]),
+    // Single hold
+    { beat: 18, lane: 1, length: 2 },
+    // Two at once
+    { beat: 21, lane: 0, length: 2 },
+    { beat: 21, lane: 3, length: 2 },
+    // A hold with taps alongside
+    { beat: 24, lane: 0, length: 4 },
+    ...phrase(25, 1, [2, 3, 2]),
   ],
 };
