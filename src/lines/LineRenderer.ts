@@ -21,7 +21,6 @@ const LINE_WIDTH = 2.5;
 /** Width of a highlighted lane at full emphasis. */
 const LANE_WIDTH = 4.5;
 const DARK_COLOR = [255, 255, 255];
-const LANE_ALPHA = 0.55;
 const BACKGROUND_LINE_ALPHA = 0.07;
 /** Share of a line's brightness lost at the far end when fully tilted. */
 const FAR_FADE = 0.85;
@@ -79,6 +78,8 @@ export class LineRenderer {
   private readonly poseTween = new Tween();
   private poseDone: ((completed: boolean) => void) | null = null;
   private lanes: number[] = [];
+  /** Brightness of a lane's lines, from its center line outward. */
+  laneShading = [1];
   /** Row that perspective leaves in place, as a fraction of the height below the middle. */
   pivot = 0;
   /** Multiplier for line widths, phased in along with the lane emphasis. */
@@ -231,13 +232,25 @@ export class LineRenderer {
     const { dark, emphasis } = this.pose;
     const centerDist = Math.abs(lineIndex - this.numLines / 2) / (this.numLines / 2);
     const evenAlpha = 0.3 * (1 - centerDist * 0.6);
-    const emphasized = this.lanes.includes(lineIndex) ? LANE_ALPHA : BACKGROUND_LINE_ALPHA;
-    const alpha = (evenAlpha + (emphasized - evenAlpha) * emphasis) * this.ripples.brightness(lineIndex);
+    const { lane, distance } = this.nearestLane(lineIndex);
+    const emphasized = this.laneShading[distance] ?? BACKGROUND_LINE_ALPHA;
+    // The lines around a lane dim along with its center line
+    const dimming = this.ripples.brightness(distance < this.laneShading.length ? lane : lineIndex);
+    const alpha = (evenAlpha + (emphasized - evenAlpha) * emphasis) * dimming;
     const rgb = this.color
       .split(',')
       .map(Number)
       .map((channel, i) => Math.round(channel + (DARK_COLOR[i] - channel) * dark));
     return { rgb: rgb.join(', '), alpha };
+  }
+
+  private nearestLane(lineIndex: number): { lane: number; distance: number } {
+    let nearest = { lane: lineIndex, distance: Infinity };
+    for (const lane of this.lanes) {
+      const distance = Math.abs(lineIndex - lane);
+      if (distance < nearest.distance) nearest = { lane, distance };
+    }
+    return nearest;
   }
 
   /** Pass `lights: false` to draw them later with `renderLights`, above other content. */

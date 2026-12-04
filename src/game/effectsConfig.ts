@@ -103,6 +103,12 @@ export const SIZE = {
   cornerRadius: 9,
 };
 
+/**
+ * Brightness of the lines making up each lane: the center line, then one line
+ * out on each side, then two out. Add or remove values to widen or narrow lanes.
+ */
+export const LANE_SHADING = [0.75, 0.55, 0.35];
+
 export function byPower([weak, strong]: Range, power: number): number {
   return weak + (strong - weak) * power;
 }

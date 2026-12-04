@@ -1,11 +1,13 @@
 import type { LineRenderer } from '../lines/LineRenderer';
-import { SIZE, VIEW } from './effectsConfig';
+import { LANE_SHADING, SIZE, VIEW } from './effectsConfig';
 
 /** Hit line position, as a fraction of the height below the center. */
 export const HIT_ANCHOR = 0.32;
 
 /** Spacing of the lines while squeezed into a bundle for the rotation. */
 const BUNDLE_SPACING = 4;
+/** Keeps at least one background line between neighboring five-line lanes. */
+const MIN_LANE_STEP = LANE_SHADING.length * 2;
 const MAX_LANE_STEP = 9;
 
 export interface Field {
@@ -32,7 +34,7 @@ export function fieldLayout(numLines: number, width: number, height: number): Fi
   );
   // Lanes sit on existing lines, so the gap is a whole number of line spacings
   const spacing = width / (numLines - 2);
-  const step = Math.min(Math.max(Math.round(preferred / spacing), 1), MAX_LANE_STEP);
+  const step = Math.min(Math.max(Math.round(preferred / spacing), MIN_LANE_STEP), MAX_LANE_STEP);
   const first = Math.round(numLines / 2 - 1.5 * step);
   // Higher indices end up further left after the rotation
   const lanes = [3, 2, 1, 0].map((k) => first + k * step);
@@ -60,6 +62,7 @@ export async function enterField(lines: LineRenderer, container: HTMLElement): P
   const field = fieldLayout(lines.numLines, container.clientWidth, container.clientHeight);
   lines.setLanes(field.lanes);
   lines.widthScale = field.unit;
+  lines.laneShading = LANE_SHADING;
   if (!(await lines.animateTo({ spacing: field.spacing, center: field.center, emphasis: 1 }, 0.7))) {
     return false;
   }
