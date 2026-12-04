@@ -319,6 +319,11 @@ export const KIAI = {
    * toward white, a glow around them in pixels, and extra solidity for hold tails.
    */
   note: { whiten: 0.18, glow: 7, tail: 0.1 },
+  /**
+   * Makes a hold still on its way stand out in high points: extra solidity, how
+   * far its color goes toward white, and the strength and thickness of its edge.
+   */
+  comingTail: { fill: 0.25, whiten: 0.2, edge: 0.8, width: 1.6 },
   /** How far the lane colors are taken toward white. */
   whiten: 0.26,
   /** Added to the thickness of the lane lines, as a share of it. */

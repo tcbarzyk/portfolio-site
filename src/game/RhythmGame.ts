@@ -1161,11 +1161,19 @@ export class RhythmGame {
       else slab(footprint(lane, Math.min(near, bottomEdge), far, tailWidth));
       ctx.fillStyle = `rgb(${this.options.chart.theme.background})`;
       ctx.fill();
-      ctx.fillStyle =
-        note.grade === 'miss' || hold.state === 'dropped'
-          ? 'rgba(255, 107, 107, 0.2)'
-          : `rgba(${this.laneColor(lane)}, ${(holding ? 0.55 : 0.3) + KIAI.note.tail * this.surge})`;
+      const lost = note.grade === 'miss' || hold.state === 'dropped';
+      // How much of the extra a hold not yet hit takes, to be read against the lit lanes
+      const coming = note.grade === null ? this.highLight : 0;
+      const { comingTail } = KIAI;
+      const color = blend(this.laneColor(lane), '255, 255, 255', comingTail.whiten * coming);
+      const solidity = (holding ? 0.55 : 0.3) + KIAI.note.tail * this.surge + comingTail.fill * coming;
+      ctx.fillStyle = lost ? 'rgba(255, 107, 107, 0.2)' : `rgba(${color}, ${solidity})`;
       ctx.fill();
+      if (coming > 0) {
+        ctx.lineWidth = comingTail.width * unit;
+        ctx.strokeStyle = `rgba(${color}, ${comingTail.edge * coming})`;
+        ctx.stroke();
+      }
     }
 
     const holdView: HoldView = {
