@@ -142,6 +142,37 @@ export const COLOR = {
   horizon: { alpha: 0.3, width: 0.65, height: 0.45 },
 };
 
+/** The combo number and the timing word. */
+export const TEXT = {
+  combo: {
+    /** Smallest streak that is shown. */
+    showFrom: 2,
+    /** Pixel size, and height on screen as a share of the window. */
+    size: 180,
+    y: 0.24,
+    /** How strongly its sides converge with the field: 1 matches the lines, 0 stands flat. */
+    lean: 1.5,
+    /** Height kept as it leans back, 1 being full height. */
+    squash: 0.84,
+    /** Streaks that make the whole field ripple and the number step up. */
+    milestones: [10, 25, 50, 100],
+    /** Brightness and font weight before the first milestone, then after each. */
+    alpha: [0.16, 0.24, 0.32, 0.4],
+    weights: [300, 400, 700, 900],
+    /** Extra size gained per milestone. */
+    growth: 0.07,
+    pulse: 0.12,
+    pulseSeconds: 0.2,
+    milestoneSeconds: 0.6,
+    breakSeconds: 0.6,
+    slices: 7,
+  },
+  /** The field-wide ripple at a milestone. */
+  milestoneRipple: { alpha: 0.4, width: 3, duration: 0.55, amplitude: 9, delay: 0.022, falloff: 0.94 },
+  /** The timing word under the pads spreads its letters as it fades. */
+  grade: { duration: 600, spacingFrom: 0.1, spacingTo: 0.7 },
+};
+
 export function byPower([weak, strong]: Range, power: number): number {
   return weak + (strong - weak) * power;
 }

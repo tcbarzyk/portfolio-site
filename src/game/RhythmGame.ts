@@ -1,10 +1,12 @@
 import type { LineRenderer } from '../lines/LineRenderer';
 import { beatToSeconds, notePower, type Chart } from './chart';
-import { byPower, EFFECTS, SIZE, VIEW } from './effectsConfig';
+import { ComboNumeral } from './ComboNumeral';
+import { byPower, EFFECTS, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { Judge, type Grade, type TimedNote } from './judge';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
+import { ScoreCounter } from './ScoreCounter';
 import { SongPlayer } from './SongPlayer';
 import { enterField, fieldLayout, HIT_ANCHOR, leaveField, type Field } from './transitions';
 import './game.css';
@@ -33,7 +35,7 @@ export interface RhythmGameOptions {
 export class RhythmGame {
   private readonly player: SongPlayer;
   private readonly root: HTMLDivElement;
-  private readonly hud: Record<'score' | 'combo' | 'grade' | 'message' | 'offset', HTMLElement>;
+  private readonly hud: Record<'score' | 'progress' | 'grade' | 'message' | 'offset', HTMLElement>;
   private readonly restartButton: HTMLButtonElement;
   private readonly abort = new AbortController();
 
@@ -51,6 +53,8 @@ export class RhythmGame {
   /** Lane each active mouse button or finger is pressing. */
   private readonly pointers = new Map<number, number>();
   private readonly bursts = new HitBursts();
+  private readonly combo = new ComboNumeral();
+  private readonly score: ScoreCounter;
   private readonly pads = LANE_CODES.map(() => new PadSpring());
 
   constructor(private readonly options: RhythmGameOptions) {
@@ -59,10 +63,8 @@ export class RhythmGame {
     this.root.className = 'game';
     this.root.innerHTML = `
       <button class="game-button game-exit" type="button">Exit (Esc)</button>
-      <div class="game-stats">
-        <div data-hud="score">0</div>
-        <div data-hud="combo"></div>
-      </div>
+      <div class="game-progress" data-hud="progress"></div>
+      <div class="game-score" data-hud="score"></div>
       <div class="game-grade" data-hud="grade"></div>
       <div class="game-center">
         <p data-hud="message" role="status">Loading…</p>
@@ -73,11 +75,12 @@ export class RhythmGame {
     const find = (name: string) => this.root.querySelector<HTMLElement>(`[data-hud="${name}"]`)!;
     this.hud = {
       score: find('score'),
-      combo: find('combo'),
+      progress: find('progress'),
       grade: find('grade'),
       message: find('message'),
       offset: find('offset'),
     };
+    this.score = new ScoreCounter(this.hud.score);
     this.restartButton = this.root.querySelector<HTMLButtonElement>('.game-restart')!;
   }
 
@@ -158,11 +161,13 @@ export class RhythmGame {
       .sort((a, b) => a.time - b.time);
     this.judge = new Judge(notes);
     this.bursts.clear();
+    this.combo.reset();
+    this.hud.progress.style.transform = 'scaleX(0)';
     this.options.lines.ripples.clear();
     this.playing = true;
     this.restartButton.hidden = true;
     this.restartButton.blur();
-    this.hud.grade.textContent = '';
+    this.clearGrade();
     this.updateStats();
     this.player.play(this.buffer);
   }
@@ -174,7 +179,9 @@ export class RhythmGame {
     const ms = Math.round(meanError * 1000);
     const holds = this.judge.notes.filter((note) => note.hold);
     const completed = holds.filter((note) => note.hold!.state === 'completed').length;
-    this.hud.grade.textContent = '';
+    this.clearGrade();
+    this.combo.reset();
+    this.hud.progress.style.transform = 'scaleX(1)';
     this.hud.message.textContent =
       `Perfect ${counts.perfect} · Good ${counts.good} · Miss ${counts.miss}\n` +
       `Holds completed ${completed} of ${holds.length}\n` +
@@ -255,13 +262,52 @@ export class RhythmGame {
   }
 
   private showGrade(grade: Grade, text: string): void {
-    this.hud.grade.textContent = text;
-    this.hud.grade.style.color = GRADE_COLORS[grade];
+    const element = this.hud.grade;
+    const { duration, spacingFrom, spacingTo } = TEXT.grade;
+    this.clearGrade();
+    element.textContent = text;
+    element.style.color = GRADE_COLORS[grade];
+    // Letter spacing also trails the last letter, so pad the front to stay centered
+    const frame = (spacing: number, opacity: number) => ({
+      letterSpacing: `${spacing}em`,
+      paddingLeft: `${spacing}em`,
+      opacity,
+    });
+    element.animate(
+      [frame(spacingFrom, 1), { ...frame((spacingFrom + spacingTo) * 0.6, 0.9), offset: 0.55 }, frame(spacingTo, 0)],
+      { duration, easing: 'ease-out', fill: 'forwards' },
+    );
+  }
+
+  private clearGrade(): void {
+    for (const animation of this.hud.grade.getAnimations()) animation.cancel();
+    this.hud.grade.textContent = '';
   }
 
   private updateStats(): void {
-    this.hud.score.textContent = String(this.judge.score);
-    this.hud.combo.textContent = this.judge.combo > 1 ? `${this.judge.combo} combo` : '';
+    this.score.set(this.judge.score);
+    if (this.combo.set(this.judge.combo)) this.celebrate();
+  }
+
+  /** Send a ripple across the whole field from the middle. */
+  private celebrate(): void {
+    const { lines, chart } = this.options;
+    const { alpha, width, duration, amplitude, delay, falloff } = TEXT.milestoneRipple;
+    lines.ripples.add({
+      line: Math.round(this.field.center),
+      light: { color: chart.theme.accent, alpha, width, duration },
+      pluck: {
+        origin: 0,
+        direction: 1,
+        amplitude: amplitude * this.field.unit,
+        frequency: 9,
+        duration,
+        reach: this.options.container.clientHeight,
+        variation: 0,
+        seed: 0,
+      },
+      spread: { lines: lines.numLines, delay, falloff },
+    });
   }
 
   private showOffset(): void {
@@ -367,7 +413,9 @@ export class RhythmGame {
       this.lightHolds();
       const untilFirst = beatToSeconds(chart, chart.notes[0].beat) - time;
       this.hud.message.textContent = untilFirst > 0 ? 'Press D F J K as each note reaches its target\nKeep holding while a note has a tail' : '';
-      if (time >= beatToSeconds(chart, chart.endBeat)) this.finish();
+      const end = beatToSeconds(chart, chart.endBeat);
+      this.hud.progress.style.transform = `scaleX(${Math.min(Math.max(time / end, 0), 1)})`;
+      if (time >= end) this.finish();
     }
 
     if (this.ready) {
@@ -443,6 +491,7 @@ export class RhythmGame {
 
   private draw(time: number, dt: number, height: number): void {
     this.bursts.update(dt);
+    this.combo.update(dt);
     this.pads.forEach((pad, lane) => pad.update(dt, this.held.has(lane)));
 
     const { lines } = this.options;
@@ -484,6 +533,14 @@ export class RhythmGame {
     const notes = this.playing ? this.judge.notes : [];
     const alongAt = (noteTime: number) => hitAlong - (noteTime - time) * speed;
     const bottomEdge = height / 2 + targetDepth;
+
+    // First, so everything on the field passes in front of it
+    const { clientWidth } = this.options.container;
+    this.combo.draw(ctx, clientWidth / 2, height * TEXT.combo.y, unit, this.options.chart.theme.accent, this.overlayAlpha, {
+      tilt: lines.tilt,
+      pivotY: height * (0.5 + HIT_ANCHOR),
+      height,
+    });
 
     // Tails go underneath the targets and note heads
     for (const note of notes) {

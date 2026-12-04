@@ -44,31 +44,59 @@
   left: 1rem;
 }
 
-.game-stats {
+.game-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: rgb(var(--accent));
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.game-score {
   position: absolute;
   top: 1rem;
   right: 1.25rem;
-  text-align: right;
-  font-size: calc(2.25rem * var(--unit));
+  display: flex;
+  font-size: calc(1.5rem * var(--unit));
+  font-weight: 300;
   font-variant-numeric: tabular-nums;
+  line-height: 1;
   color: rgb(var(--accent));
   /* Lifts the accent so it stays readable on the dark background */
-  filter: brightness(1.2);
+  filter: brightness(1.25);
 }
 
-.game-stats [data-hud='combo'] {
-  font-size: calc(1.2rem * var(--unit));
-  opacity: 0.7;
+/* Each column is a window onto a vertical strip of the ten digits */
+.score-column {
+  display: block;
+  height: 1em;
+  overflow: hidden;
+}
+
+.score-strip {
+  display: block;
+  transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.score-strip span {
+  display: block;
+  height: 1em;
+  text-align: center;
 }
 
 .game-grade {
   position: absolute;
-  top: 18%;
+  top: 90%;
   width: 100%;
   text-align: center;
-  font-size: calc(1.4rem * var(--unit));
-  letter-spacing: 0.15em;
+  white-space: nowrap;
+  font-size: calc(1.3rem * var(--unit));
+  font-weight: 300;
   text-transform: uppercase;
+  pointer-events: none;
 }
 
 .game-center {
