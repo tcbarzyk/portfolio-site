@@ -24,6 +24,8 @@ export interface TimedNote {
 
 export interface Hold {
   end: number;
+  /** Seconds between the pulses running down it. */
+  pulse?: number;
   /** 'waiting' until the head is hit. A missed head leaves it there. */
   state: 'waiting' | 'holding' | 'completed' | 'dropped';
   /** How far into the note the player has been credited, in song seconds. */

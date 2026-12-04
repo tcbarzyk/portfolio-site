@@ -1,4 +1,5 @@
 import { EFFECTS } from './effectsConfig';
+import { TempoMap, type TempoChange } from './timing';
 
 export interface Note {
   /** Beat number from the start of the song; fractions are off-beats. */
@@ -25,8 +26,10 @@ export interface Chart {
   id: string;
   title: string;
   difficulty: 'easy' | 'medium' | 'hard' | 'insane';
-  audio: string;
-  bpm: number;
+  /** A URL, or a way to fetch the file's bytes. */
+  audio: string | (() => Promise<ArrayBuffer>);
+  /** Tempos in order, the first at beat 0. */
+  tempo: TempoChange[];
   beatsPerBar: number;
   theme: Theme;
   /** Seconds into the audio file where beat 0 falls. */
@@ -34,10 +37,28 @@ export interface Chart {
   /** The song stops at this beat. */
   endBeat: number;
   notes: Note[];
+  /** More to tell apart songs of one name, such as the artist. */
+  detail?: string;
+  /** Who made the map, if someone else did. */
+  mapper?: string;
+  /** Seconds into the audio where the snippet heard in the song list starts. */
+  preview?: number;
+  /** The high points, such as choruses, each from one beat to another. */
+  kiai?: [number, number][];
+  /** True for songs the player added, which they can remove. */
+  imported?: boolean;
+}
+
+const tempoMaps = new WeakMap<Chart, TempoMap>();
+
+export function tempoMap(chart: Chart): TempoMap {
+  let map = tempoMaps.get(chart);
+  if (!map) tempoMaps.set(chart, (map = new TempoMap(chart.offset, chart.tempo)));
+  return map;
 }
 
 export function beatToSeconds(chart: Chart, beat: number): number {
-  return chart.offset + (beat * 60) / chart.bpm;
+  return tempoMap(chart).secondsAt(beat);
 }
 
 export function notePower(chart: Chart, note: Note): number {
@@ -66,7 +87,7 @@ export const prototypeChart: Chart = {
   title: 'Aurora Run',
   difficulty: 'hard',
   audio: '/music/metronome-100bpm.mp3',
-  bpm: 100,
+  tempo: [{ beat: 0, bpm: 100 }],
   beatsPerBar: 4,
   // Aurora
   theme: {

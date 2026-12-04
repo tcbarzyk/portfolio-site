@@ -20,7 +20,7 @@ export const VOLUME_STEPS = 10;
 /** The range of each setting, and how far one press moves it. */
 export const LIMITS: Record<keyof Settings, { min: number; max: number; step: number }> = {
   offsetMs: { min: -300, max: 300, step: 5 },
-  speed: { min: 0.5, max: 2, step: 0.1 },
+  speed: { min: 0.5, max: 3, step: 0.1 },
   volume: { min: 0, max: VOLUME_STEPS, step: 1 },
   sfxVolume: { min: 0, max: VOLUME_STEPS, step: 1 },
   hitSound: { min: 0, max: HIT_SOUNDS.length - 1, step: 1 },

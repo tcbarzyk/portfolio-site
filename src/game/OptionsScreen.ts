@@ -24,7 +24,10 @@ const COMMAND = '$ config';
 function shown(settings: Settings, name: keyof Settings): string {
   const value = settings[name];
   if (name === 'offsetMs') return `${value > 0 ? '+' : ''}${value}ms`;
-  if (name === 'speed') return `${value.toFixed(1)}x`;
+  if (name === 'speed') {
+    const approach = VIEW.tilt === 0 ? VIEW.approach.flat : VIEW.approach.tilted;
+    return `${value.toFixed(1)}x (${Math.round((approach / value) * 1000)}ms)`;
+  }
   if (name === 'hitSound') return HIT_SOUNDS[value];
   return `[${'|'.repeat(value)}${'.'.repeat(VOLUME_STEPS - value)}]`;
 }

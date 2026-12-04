@@ -28,19 +28,20 @@
 /* Everything around the field steps aside for the results */
 .game-exit,
 .game-auto,
+.game-sections,
 .game-progress,
 .game-score,
 .game-grade {
   transition: opacity 0.6s ease;
 }
 
-.game.cleared > :is(.game-exit, .game-auto, .game-progress, .game-score, .game-grade) {
+.game.cleared > :is(.game-exit, .game-auto, .game-sections, .game-progress, .game-score, .game-grade) {
   opacity: 0;
   pointer-events: none;
 }
 
 /* Low power: the score and progress dim along with the field */
-.game.paused:not(.cleared) > :is(.game-score, .game-progress) {
+.game.paused:not(.cleared) > :is(.game-score, .game-sections, .game-progress) {
   opacity: 0.35;
 }
 
@@ -243,7 +244,7 @@
 }
 
 .config-value {
-  min-width: 12ch;
+  min-width: 13ch;
   text-align: center;
   color: #e4e6eb;
 }
@@ -280,6 +281,26 @@
 
 .songs-back.songs-options {
   top: 3.5rem;
+}
+
+.songs-back.songs-import {
+  top: 6rem;
+}
+
+.songs-status {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  max-width: calc(100% - 2rem);
+  margin: 0;
+  padding: 0.2rem 1.25rem;
+  background: #000;
+  color: rgba(201, 204, 211, 0.6);
+  font-size: 1.2rem;
+}
+
+.songs-status:empty {
+  display: none;
 }
 
 @media (max-width: 640px) {
@@ -337,6 +358,19 @@
 .game-auto[aria-pressed='true'] {
   border-color: rgb(var(--accent));
   background: rgba(var(--accent), 0.25);
+}
+
+/* The high points, marked along the top. Taller than the progress bar, so they show after it passes */
+.game-sections {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.game-sections i {
+  position: absolute;
+  top: 0;
+  height: 6px;
+  background: rgba(var(--accent), 0.4);
 }
 
 .game-progress {

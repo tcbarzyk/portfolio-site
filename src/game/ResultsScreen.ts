@@ -1,4 +1,5 @@
 import { RESULTS } from './effectsConfig';
+import { escapeHtml } from './html';
 import { HIT_WINDOWS } from './judge';
 import { timingHistogram, type Rank, type Results } from './results';
 import { sfx, type Sound } from './sfx';
@@ -59,7 +60,7 @@ export class ResultsScreen {
     if (results.rank === 'S') this.root.style.setProperty('--accent', RESULTS.gold);
     this.root.innerHTML = `
       <p class="results-command"><span></span></p>
-      <p class="results-line pending">&gt; finished: ${options.title.toLowerCase()}</p>
+      <p class="results-line pending">&gt; finished: ${escapeHtml(options.title.toLowerCase())}</p>
       <div class="results-body">
         <div class="results-rank" role="img" aria-label="Rank ${results.rank}">
           ${LETTERS[results.rank]

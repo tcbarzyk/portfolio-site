@@ -13,6 +13,9 @@ export const EFFECTS = {
     downbeat: 1,
     beat: 0.6,
     offBeat: 0.2,
+    /** Notes a map's maker accented go past the usual full strength. */
+    clap: 1.35,
+    finish: 1.65,
   },
 
   /** Sideways vibration of the struck line. */
@@ -102,6 +105,8 @@ export const EFFECTS = {
 
 /** Extra life in a hold while it's being held. */
 export const HOLD = {
+  /** Shortest and longest gap between pulses, in seconds, however fast or slow the song. */
+  pulsePace: { min: 0.12, max: 0.5 },
   /** Pulses travelling down the tail: 2 is every eighth note. */
   pulsesPerBeat: 2,
   /** Strength when the hold starts, building to 1 at its end. */
@@ -165,6 +170,10 @@ export const RESULTS = {
 
 /** Pausing: the field powers down around a symbol lying on its middle lanes, and the pads become the menu. */
 export const PAUSE = {
+  /** Shortest and longest count in the count back in, in seconds. It counts in halved or doubled beats to fit. */
+  countPace: { min: 0.4, max: 0.9 },
+  /** How far back, in seconds, the tempo is judged from. */
+  tempoWindow: 4,
   /** Seconds for the symbol to settle onto the field, or to clear it. */
   settleSeconds: 0.45,
   /** Brightness of the frozen notes. */
@@ -264,6 +273,57 @@ export const SFX = {
 
 export type HitSound = keyof typeof SFX.hits;
 
+/** How a song's high points look. */
+export const KIAI = {
+  /** Scales the whole effect. */
+  strength: 0.8,
+  /**
+   * In a song with high points, colors brighter than this (0 to 255) are darkened
+   * to it the rest of the time, so the high points stand apart.
+   */
+  calm: 145,
+  /** Seconds for the extra light to come and go. */
+  fade: 0.5,
+  /** Added to the lane lines' brightness and the haze at the far end, as shares of each. */
+  lanes: 1.45,
+  /** Added to the lane lines' brightness again on each beat. */
+  lanePulse: 0.4,
+  /** Added to the brightness and height of the pillars over struck pads, as shares of each. */
+  pillar: { alpha: 0.5, height: 0.15 },
+  /**
+   * What lifts the notes off the brighter lanes: how much further their tops go
+   * toward white, a glow around them in pixels, and extra solidity for hold tails.
+   */
+  note: { whiten: 0.18, glow: 7, tail: 0.1 },
+  /** How far the lane colors are taken toward white. */
+  whiten: 0.26,
+  /** Added to the thickness of the lane lines, as a share of it. */
+  thicken: 0.45,
+  horizon: 0.6,
+  /** The ripple across the field going in, and its strength coming out. */
+  ripple: { alpha: 0.45, width: 5, duration: 0.85, amplitude: 9, delay: 0.028, falloff: 0.96 },
+  leaving: 0.5,
+  /**
+   * The lines away from the lanes: how far they take on the color of the nearest
+   * lane, and the share they brighten by, steadily and again on each beat.
+   */
+  wash: { amount: 1, lift: 1.5, pulse: 2.2 },
+  /** Shortest and longest time between pulses, in seconds. They fall on halved or doubled beats to fit. */
+  pulsePace: { min: 0.35, max: 0.75 },
+  /** How sharply a pulse dies away; higher is snappier. */
+  pulseDecay: 3,
+};
+
+/** The snippet of a song played while it is highlighted in the list. */
+export const PREVIEW = {
+  /** Seconds of highlight before it starts, how long it runs before repeating, and its fades. */
+  delay: 0.3,
+  seconds: 15,
+  fade: 0.4,
+  /** Loudness next to the song in play. */
+  level: 0.7,
+};
+
 /** The settings screen. */
 export const OPTIONS = {
   /** Seconds for the lines to gather beside it. */
@@ -343,6 +403,8 @@ export const TEXT = {
     milestones: { early: [10, 25], every: 50 },
     /** Brightness and font weight before the first milestone, then after each. */
     alpha: [0.24, 0.34, 0.46, 0.58],
+    /** Scales all of the combo's brightness, flashes included. */
+    opacity: 0.5,
     weights: [300, 400, 600, 700],
     /** Extra size gained per milestone. */
     growth: 0.07,

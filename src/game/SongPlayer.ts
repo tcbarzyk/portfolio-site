@@ -1,5 +1,5 @@
 /** Short silence before the audio starts. */
-const LEAD_IN_SECONDS = 0.5;
+export const LEAD_IN_SECONDS = 0.5;
 const FADE_SECONDS = 0.3;
 /** Delay and fade-in when starting partway through a song. */
 const RESUME_DELAY_SECONDS = 0.05;
@@ -20,9 +20,11 @@ export class SongPlayer {
     this.gain?.gain.setValueAtTime(level, this.context.currentTime);
   }
 
-  async load(url: string): Promise<AudioBuffer> {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Could not load ${url} (${response.status})`);
+  /** `source` is a URL, or a way to fetch the file's bytes. */
+  async load(source: string | (() => Promise<ArrayBuffer>)): Promise<AudioBuffer> {
+    if (typeof source !== 'string') return this.context.decodeAudioData(await source());
+    const response = await fetch(source);
+    if (!response.ok) throw new Error(`Could not load ${source} (${response.status})`);
     return this.context.decodeAudioData(await response.arrayBuffer());
   }
 

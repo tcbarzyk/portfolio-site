@@ -35,12 +35,13 @@ export class HoldEffects {
   /** Seconds since a pulse last reached each lane's pad. */
   private readonly since = new Map<number, number>();
 
-  /** `interval` is the song time between pulses. Returns the holds a pulse has just reached. */
-  update(dt: number, time: number, notes: TimedNote[], interval: number): TimedNote[] {
+  /** Returns the holds a pulse has just reached. */
+  update(dt: number, time: number, notes: TimedNote[]): TimedNote[] {
     for (const [lane, age] of this.since) this.since.set(lane, age + dt);
     const reached: TimedNote[] = [];
     for (const note of notes) {
       if (note.hold?.state !== 'holding') continue;
+      const interval = pulseGap(note);
       const index = Math.floor((time - note.time) / interval);
       // The press covers pulse 0, and completing the hold covers one at its end
       if (index <= (this.landed.get(note) ?? 0) || note.time + index * interval > note.hold.end - 0.01) continue;
@@ -56,12 +57,12 @@ export class HoldEffects {
   }
 
   /** The pulses, which sit on the tail beneath the pads. */
-  drawField(view: HoldView, note: TimedNote, color: string, interval: number): void {
+  drawField(view: HoldView, note: TimedNote, color: string): void {
     const { ctx } = view;
     ctx.save();
     // Adds light to the tail instead of painting over it
     ctx.globalCompositeOperation = 'lighter';
-    this.drawPulses(view, note, color, interval);
+    this.drawPulses(view, note, color);
     ctx.restore();
   }
 
@@ -78,8 +79,9 @@ export class HoldEffects {
   }
 
   /** Soft swells that travel with the tail, each centered on the pad exactly on its subdivision. */
-  private drawPulses(view: HoldView, note: TimedNote, color: string, interval: number): void {
+  private drawPulses(view: HoldView, note: TimedNote, color: string): void {
     const { ctx, time, unit, tailWidth } = view;
+    const interval = pulseGap(note);
     const { length, alpha } = HOLD.pulse;
     const half = (length * unit) / 2;
     const end = note.hold!.end;
@@ -111,6 +113,11 @@ export class HoldEffects {
       ctx.fill();
     }
   }
+}
+
+/** Seconds between the pulses on a hold. */
+function pulseGap(note: TimedNote): number {
+  return note.hold?.pulse ?? HOLD.pulsePace.max;
 }
 
 /** Trace a strip of a lane that bends with it, ready to fill. */

@@ -60,6 +60,13 @@ export interface Palette {
   lanes: string[];
   /** Brightness of colored lane lines relative to uncolored ones. */
   laneBrightness: number;
+  /** Thickness of the lanes and the lines shaded with them, next to usual. 1 if left out. */
+  laneWidth?: number;
+  /**
+   * Tints the lines away from the lanes: `amount` of the way to the color for the
+   * nearest lane, brightened by a share `lift`.
+   */
+  wash?: { colors: string[]; amount: number; lift: number };
   /** A haze at the top of the screen. Sizes are shares of the canvas. */
   horizon: { color: string; alpha: number; width: number; height: number };
 }
@@ -260,8 +267,16 @@ export class LineRenderer {
     const dimming = this.ripples.brightness(distance < this.laneShading.length ? lane : lineIndex);
     const alpha = (evenAlpha + (emphasized - evenAlpha) * emphasis) * dimming;
     let rgb = this.baseColor;
-    const tint = distance < this.laneShading.length ? this.palette?.lanes[this.lanes.indexOf(lane)] : undefined;
-    if (!tint) return { rgb: rgb.map(Math.round).join(', '), alpha };
+    const index = this.lanes.indexOf(lane);
+    const tint = distance < this.laneShading.length ? this.palette?.lanes[index] : undefined;
+    if (!tint) {
+      const wash = this.palette?.wash;
+      const color = distance < this.laneShading.length ? undefined : wash?.colors[index];
+      if (!wash || !color) return { rgb: rgb.map(Math.round).join(', '), alpha };
+      const washed = color.split(',').map(Number);
+      rgb = rgb.map((channel, i) => channel + (washed[i] - channel) * wash.amount * emphasis);
+      return { rgb: rgb.map(Math.round).join(', '), alpha: alpha * (1 + wash.lift * emphasis) };
+    }
     const target = tint.split(',').map(Number);
     rgb = rgb.map((channel, i) => channel + (target[i] - channel) * emphasis);
     const brightness = 1 + (this.palette!.laneBrightness - 1) * emphasis;
@@ -286,7 +301,7 @@ export class LineRenderer {
 
     for (let i = 0; i < this.numLines; i++) {
       const { rgb, alpha } = this.lineColor(i);
-      const width = this.scaled(LINE_WIDTH + this.extraWidth(i));
+      const width = this.scaled(LINE_WIDTH + this.extraWidth(i)) * this.thickening(i);
       this.drawLine(i, rgb, alpha, width);
       if (!this.ripples.isShaking(i)) continue;
       // The eye sees a fast string as a blur between its two extremes
@@ -329,6 +344,12 @@ export class LineRenderer {
 
   private scaled(width: number): number {
     return width * (1 + (this.widthScale - 1) * this.pose.emphasis);
+  }
+
+  private thickening(lineIndex: number): number {
+    const scale = this.palette?.laneWidth ?? 1;
+    if (scale === 1 || this.nearestLane(lineIndex).distance >= this.laneShading.length) return 1;
+    return 1 + (scale - 1) * this.pose.emphasis;
   }
 
   private extraWidth(lineIndex: number): number {

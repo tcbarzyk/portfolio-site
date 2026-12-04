@@ -1,13 +1,14 @@
 import type { LineRenderer } from '../lines/LineRenderer';
 import { AutoPlayer } from './AutoPlayer';
-import { beatToSeconds, notePower, type Chart } from './chart';
+import { beatToSeconds, notePower, tempoMap, type Chart, type Theme } from './chart';
 import { ComboNumeral } from './ComboNumeral';
-import { byPower, EFFECTS, HOLD, LANE_SHADING, NUMERALS, PAUSE, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
+import { byPower, COLOR, EFFECTS, HOLD, KIAI, LANE_SHADING, NUMERALS, PAUSE, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
 import { HIT_WINDOWS, Judge, type Grade, type TimedNote } from './judge';
 import { OptionsScreen } from './OptionsScreen';
+import { blend, subdued } from './palette';
 import { PauseOverlay } from './PauseOverlay';
 import { summarize, type Results } from './results';
 import { ResultsScreen } from './ResultsScreen';
@@ -17,7 +18,8 @@ import { ScoreStreaks } from './ScoreStreaks';
 import { saveScore } from './scores';
 import { loadSettings, VOLUME_STEPS } from './settings';
 import { sfx } from './sfx';
-import { SongPlayer } from './SongPlayer';
+import { LEAD_IN_SECONDS, SongPlayer } from './SongPlayer';
+import { comfortable } from './timing';
 import { enterField, fieldLayout, gutter, HIT_ANCHOR, leaveField, reopenField, type Field } from './transitions';
 import './game.css';
 
@@ -64,10 +66,19 @@ export class RhythmGame {
   private readonly pause = new PauseOverlay();
   /** Song position where the last pause stopped. */
   private pausedAt = 0;
+  /** The high points as stretches of song seconds. */
+  private highPoints: [number, number][] = [];
+  /** Whether the song is in one, and how far its extra light has come up, 0 to 1. */
+  private high = false;
+  private highLight = 0;
+  /** The colors outside the high points. */
+  private readonly calm: Theme;
   /** The last number of the count back in that was sounded. */
   private counted = 0;
-  /** Beat the count back in lands on, in song seconds, while it is running. */
+  /** Where the count back in lands, in song seconds, while it is running. */
   private countTo: number | null = null;
+  /** Seconds between its numbers. */
+  private countPace = 1;
   /** Lanes whose keys are physically down, whatever the game makes of them. */
   private readonly keysDown = new Set<number>();
   /** 0 with the playing field in place, 1 once its pads have sunk away. */
@@ -105,11 +116,14 @@ export class RhythmGame {
 
   constructor(private readonly options: RhythmGameOptions) {
     this.player = new SongPlayer(options.context);
+    const { theme, kiai } = options.chart;
+    this.calm = kiai?.length ? subdued(theme, KIAI.calm) : theme;
     this.root = document.createElement('div');
     this.root.className = 'game';
     this.root.innerHTML = `
       <button class="game-exit" type="button">[esc] back</button>
       <button class="game-button game-auto" type="button" aria-pressed="false">Auto: off</button>
+      <div class="game-sections" aria-hidden="true"></div>
       <div class="game-progress" data-hud="progress"></div>
       <div class="game-score">
         <div class="score-body">
@@ -167,7 +181,7 @@ export class RhythmGame {
 
     // Load during the intro so the song is ready when the field is
     const loading = this.load();
-    if (!(await enterField(lines, container, this.options.chart.theme)) || signal.aborted) return;
+    if (!(await enterField(lines, container, this.calm)) || signal.aborted) return;
     this.applyField();
     this.placeScore();
     this.ready = true;
@@ -217,12 +231,15 @@ export class RhythmGame {
         const timed: TimedNote = { time, lane: note.lane, power: notePower(chart, note), grade: null };
         if (note.length) {
           const end = beatToSeconds(chart, note.beat + note.length);
-          timed.hold = { end, state: 'waiting', heldUntil: time };
+          timed.hold = { end, pulse: this.pulseInterval(note.beat), state: 'waiting', heldUntil: time };
         }
         return timed;
       })
       .sort((a, b) => a.time - b.time);
     this.judge = new Judge(notes);
+    this.highPoints = (chart.kiai ?? []).map(([from, to]) => [beatToSeconds(chart, from), beatToSeconds(chart, to)]);
+    this.high = false;
+    this.markHighPoints();
     this.bursts.clear();
     this.holds.clear();
     this.combo.reset();
@@ -241,7 +258,14 @@ export class RhythmGame {
     this.exitButton.textContent = '[esc] pause';
     this.clearGrade();
     this.updateStats();
-    this.player.play(this.buffer);
+    // A song that opens on a note waits long enough for it to travel the whole field
+    const lead = notes.length > 0 ? this.approach() + LEAD_IN_SECONDS - notes[0].time : 0;
+    this.player.play(this.buffer, -Math.max(lead, LEAD_IN_SECONDS));
+  }
+
+  /** Seconds a note takes to cross the field. */
+  private approach(): number {
+    return (this.options.lines.tilt === 0 ? VIEW.approach.flat : VIEW.approach.tilted) / this.settings.speed;
   }
 
   private canPause(): boolean {
@@ -273,13 +297,19 @@ export class RhythmGame {
   /** Back the song up a little and count back in on its beat. */
   private resumeGame(): void {
     if (this.phase !== 'paused' || !this.buffer) return;
-    const { chart } = this.options;
-    const beat = 60 / chart.bpm;
-    const first = beatToSeconds(chart, 0);
-    this.countTo = first + Math.floor((this.pausedAt - first) / beat) * beat;
+    const tempo = tempoMap(this.options.chart);
+    const reached = tempo.beatAt(this.pausedAt);
+    const { min, max } = PAUSE.countPace;
+    const bpm = tempo.dominantBpm(this.pausedAt - PAUSE.tempoWindow, this.pausedAt);
+    this.countPace = comfortable(60 / bpm, min, max);
+    // Lands on a beat of whatever tempo the song stopped in
+    const beat = 60 / tempo.bpmAt(reached);
+    this.countTo = tempo.secondsAt(tempo.gridBeat(reached, comfortable(beat, min, max) / beat));
+    this.counted = 0;
     this.phase = 'play';
     this.root.classList.remove('paused');
-    this.player.play(this.buffer, this.countTo - PAUSE.rewindBeats * beat + this.settings.offsetMs / 1000);
+    const from = this.countTo - PAUSE.rewindBeats * this.countPace;
+    this.player.play(this.buffer, from + this.settings.offsetMs / 1000);
     // Keys already down pick their holds straight back up
     const down = this.auto ? LANE_CODES.map((_, lane) => lane) : [...this.keysDown];
     for (const lane of down) {
@@ -537,12 +567,25 @@ export class RhythmGame {
     this.pads[note.lane].bounce(HOLD.padBounce);
   }
 
-  private pulseInterval(): number {
-    return 60 / this.options.chart.bpm / HOLD.pulsesPerBeat;
+  /** Seconds between the pulses of a hold starting on this beat. */
+  private pulseInterval(beat: number): number {
+    const interval = 60 / tempoMap(this.options.chart).bpmAt(beat) / HOLD.pulsesPerBeat;
+    return comfortable(interval, HOLD.pulsePace.min, HOLD.pulsePace.max);
   }
 
+  /** The number showing in the count back in, which is out of range at its edges. */
+  private countAt(time: number): number {
+    return Math.ceil((this.countTo! - time) / this.countPace);
+  }
+
+  /** A lane's color, which comes up to full for the high points. */
   private laneColor(lane: number): string {
-    return this.options.chart.theme.lanes[lane];
+    return blend(this.calm.lanes[lane], this.options.chart.theme.lanes[lane], this.highLight);
+  }
+
+  /** How strongly the high-point effects show, as their light comes and goes. */
+  private get surge(): number {
+    return this.highLight * KIAI.strength;
   }
 
   private dimLane(lane: number): void {
@@ -605,8 +648,11 @@ export class RhythmGame {
   /** Send a ripple across the whole field from the middle. */
   private celebrate(): void {
     sfx.play('milestone');
+    this.ripple(TEXT.milestoneRipple);
+  }
+
+  private ripple({ alpha, width, duration, amplitude, delay, falloff }: typeof TEXT.milestoneRipple): void {
     const { lines, chart } = this.options;
-    const { alpha, width, duration, amplitude, delay, falloff } = TEXT.milestoneRipple;
     lines.ripples.add({
       line: Math.round(this.field.center),
       light: { color: chart.theme.accent, alpha, width, duration },
@@ -622,6 +668,75 @@ export class RhythmGame {
       },
       spread: { lines: lines.numLines, delay, falloff },
     });
+  }
+
+  /** Show along the progress bar where the high points lie. */
+  private markHighPoints(): void {
+    const end = beatToSeconds(this.options.chart, this.options.chart.endBeat);
+    const share = (seconds: number) => Math.min(Math.max(seconds / end, 0), 1) * 100;
+    this.root.querySelector('.game-sections')!.replaceChildren(
+      ...this.highPoints.map(([from, to]) => {
+        const mark = document.createElement('i');
+        mark.style.left = `${share(from)}%`;
+        mark.style.width = `${share(to) - share(from)}%`;
+        return mark;
+      }),
+    );
+  }
+
+  /** How strong the pulse on the beat is at `time`, from 1 as it lands toward 0. */
+  private beatPulse(time: number): number {
+    const tempo = tempoMap(this.options.chart);
+    const beat = tempo.beatAt(time);
+    const seconds = 60 / tempo.bpmAt(beat);
+    const step = comfortable(seconds, KIAI.pulsePace.min, KIAI.pulsePace.max) / seconds;
+    const phase = Math.min(Math.max((beat - tempo.gridBeat(beat, step)) / step, 0), 1);
+    return (1 - phase) ** KIAI.pulseDecay;
+  }
+
+  /** Light the field up for the song's high points, with a ripple going in and out. */
+  private followHighPoints(time: number, dt: number): void {
+    const before = this.highLight;
+    if (this.playing && this.phase === 'play' && this.countTo === null) {
+      const high = this.highPoints.some(([from, to]) => time >= from && time < to);
+      if (high !== this.high) this.sweep(high ? 1 : KIAI.leaving);
+      this.high = high;
+    } else if (!this.playing) {
+      this.high = false;
+    }
+    const step = dt / KIAI.fade;
+    this.highLight = this.high ? Math.min(this.highLight + step, 1) : Math.max(this.highLight - step, 0);
+    // With the light out there is nothing to update; with it on, the pulse keeps moving
+    if (this.highLight === 0 && before === 0) return;
+    const light = this.surge;
+    const { lines, chart } = this.options;
+    const palette = lines.palette;
+    if (!palette) return;
+    const pulse = this.playing ? this.beatPulse(time) : 0;
+    const colors = this.calm.lanes.map((_, lane) => this.laneColor(lane));
+    lines.palette = {
+      ...palette,
+      lanes: colors.map((color) => blend(color, '255, 255, 255', KIAI.whiten * light)),
+      laneBrightness: COLOR.laneBrightness * (1 + (KIAI.lanes + KIAI.lanePulse * pulse) * light),
+      horizon: {
+        ...palette.horizon,
+        color: blend(this.calm.accent, chart.theme.accent, this.highLight),
+        alpha: COLOR.horizon.alpha * (1 + KIAI.horizon * light),
+      },
+      laneWidth: 1 + KIAI.thicken * light,
+      wash: {
+        // The full colors, not the paler ones the lanes take
+        colors,
+        amount: KIAI.wash.amount * light,
+        lift: (KIAI.wash.lift + KIAI.wash.pulse * pulse) * light,
+      },
+    };
+  }
+
+  private sweep(strength: number): void {
+    const { alpha, amplitude, ...ripple } = KIAI.ripple;
+    const scale = strength * KIAI.strength;
+    this.ripple({ ...ripple, alpha: alpha * scale, amplitude: amplitude * scale });
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
@@ -779,7 +894,7 @@ export class RhythmGame {
     const time = !this.playing ? 0 : paused ? this.pausedAt : this.songTime(performance.now());
     if (this.countTo !== null && time >= this.countTo) this.countTo = null;
     if (this.countTo !== null && !paused) {
-      const count = Math.ceil((this.countTo - time) / (60 / this.options.chart.bpm));
+      const count = this.countAt(time);
       if (count !== this.counted && count >= 1 && count <= PAUSE.countFrom) sfx.play('count');
       this.counted = count;
     }
@@ -809,6 +924,7 @@ export class RhythmGame {
     }
 
     if (this.ready) {
+      this.followHighPoints(time, dt);
       if (this.clearing) {
         this.cleared = Math.min(this.cleared + dt / RESULTS.clear, 1);
         this.overlayAlpha = Math.min(this.overlayAlpha, 1 - this.cleared);
@@ -836,9 +952,11 @@ export class RhythmGame {
       const { x, y } = this.target(lane);
       const bottom = y - EFFECTS.pad.height * unit;
       // Shoots up quickly, then lingers while it fades
-      const top = bottom - height * pillar.height * (1 - (1 - progress) ** 3);
+      const reach = pillar.height * (1 + KIAI.pillar.height * this.surge);
+      const top = bottom - height * reach * (1 - (1 - progress) ** 3);
       const gradient = ctx.createLinearGradient(0, bottom, 0, top);
-      gradient.addColorStop(0, `rgba(${color}, ${pillar.alpha * (1 - progress)})`);
+      const alpha = Math.min(pillar.alpha * (1 + KIAI.pillar.alpha * this.surge), 1);
+      gradient.addColorStop(0, `rgba(${color}, ${alpha * (1 - progress)})`);
       gradient.addColorStop(1, `rgba(${color}, 0)`);
       ctx.fillStyle = gradient;
       // Two nested shapes give the beam a soft edge
@@ -899,13 +1017,13 @@ export class RhythmGame {
       this.score.set(this.judge.score - this.streaks.pending);
       this.score.pop(streak.color, streak.strength);
     }
-    const approach = (this.options.lines.tilt === 0 ? VIEW.approach.flat : VIEW.approach.tilted) / this.settings.speed;
+    const approach = this.approach();
     // Everything that could be on screen, without walking the whole song
     const notes = this.playing ? this.judge.near(time, approach) : [];
     const activeHolds = notes.filter((note) => note.hold?.state === 'holding' && !note.hold.resume);
     const held = activeHolds[0];
     this.score.surge(held ? this.laneColor(held.lane) : null, frame);
-    for (const note of this.holds.update(dt, time, activeHolds, this.pulseInterval())) this.pulseHold(note);
+    for (const note of this.holds.update(dt, time, activeHolds)) this.pulseHold(note);
     this.pads.forEach((pad, lane) => pad.update(frame, !paused && this.held.has(lane)));
 
     const { lines } = this.options;
@@ -984,9 +1102,7 @@ export class RhythmGame {
       ctx.fillStyle =
         note.grade === 'miss' || hold.state === 'dropped'
           ? 'rgba(255, 107, 107, 0.2)'
-          : holding
-            ? `rgba(${this.laneColor(lane)}, 0.55)`
-            : `rgba(${this.laneColor(lane)}, 0.3)`;
+          : `rgba(${this.laneColor(lane)}, ${(holding ? 0.55 : 0.3) + KIAI.note.tail * this.surge})`;
       ctx.fill();
     }
 
@@ -1002,15 +1118,14 @@ export class RhythmGame {
       tailWidth: noteWidth * SIZE.tailWidth,
     };
     for (const note of activeHolds) {
-      this.holds.drawField(holdView, note, this.laneColor(note.lane), this.pulseInterval());
+      this.holds.drawField(holdView, note, this.laneColor(note.lane));
     }
 
     const accent = this.options.chart.theme.accent;
     const view = { tilt: lines.tilt, pivotY: height * (0.5 + HIT_ANCHOR), height };
     const countY = height * TEXT.combo.y;
     // Over the tails, which are solid and would hide it, but under pads and notes
-    const beat = 60 / this.options.chart.bpm;
-    const count = this.countTo === null ? 0 : Math.ceil((this.countTo - time) / beat);
+    const count = this.countTo === null ? 0 : this.countAt(time);
     if (count >= 1 && count <= PAUSE.countFrom) {
       this.pause.drawCount(ctx, count, this.size.width / 2, countY, unit, accent, view);
       lines.overlayContext();
@@ -1067,10 +1182,17 @@ export class RhythmGame {
       }
       const color = this.laneColor(note.lane);
       const lift = noteHeight + (holding ? padHeight(note.lane) : 0);
-      block(corners, lift, shade(color, -0.45), shade(color, 0.2));
-      ctx.lineWidth = 1.5 * unit;
-      ctx.strokeStyle = shade(color, 0.7);
+      const extra = KIAI.note.whiten * this.surge;
+      ctx.save();
+      if (this.highLight > 0) {
+        ctx.shadowColor = `rgba(${color}, ${0.7 * this.surge})`;
+        ctx.shadowBlur = KIAI.note.glow * unit;
+      }
+      block(corners, lift, shade(color, -0.45 + extra), shade(color, 0.2 + extra));
+      ctx.lineWidth = (1.5 + 0.5 * this.surge) * unit;
+      ctx.strokeStyle = shade(color, 0.7 + 0.15 * this.surge);
       ctx.stroke();
+      ctx.restore();
     }
 
     this.drawSnaps(ctx, noteWidth, (lane, width, thickness) => bar(lane, hitAlong, width, noteDepth * thickness));

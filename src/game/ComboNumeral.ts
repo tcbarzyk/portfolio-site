@@ -104,6 +104,7 @@ export class ComboNumeral {
     opacity: number,
   ): void {
     const { combo } = TEXT;
+    opacity *= combo.opacity;
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

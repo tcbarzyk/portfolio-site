@@ -1,7 +1,7 @@
 import { chord, holds, phrase, prototypeChart, type Chart } from './chart';
 
 // Placeholder songs: all of them play the metronome track until real music arrives.
-const METRONOME = { audio: '/music/metronome-100bpm.mp3', bpm: 100, beatsPerBar: 4, offset: 0.023 };
+const METRONOME = { audio: '/music/metronome-100bpm.mp3', tempo: [{ beat: 0, bpm: 100 }], beatsPerBar: 4, offset: 0.023 };
 
 const firstLight: Chart = {
   ...METRONOME,
