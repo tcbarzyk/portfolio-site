@@ -2,7 +2,7 @@
   transition: background-color 0.8s ease-in-out;
 }
 
-.hero-container.dark {
+.hero-container.playing {
   background-color: var(--field-background, #0b0c10);
 }
 

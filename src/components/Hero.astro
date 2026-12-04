@@ -12,8 +12,8 @@
       <button class="nav-button" data-section="resume">Resume</button>
       <button class="nav-button" data-section="projects">Projects</button>
       <button class="nav-button" data-section="contact">Contact</button>
+      <button class="nav-button play-button" id="playButton" type="button"><span aria-hidden="true">▶</span> Play</button>
     </div>
-    <button class="play-button" id="playButton" type="button">▶ Play a rhythm game</button>
   </div>
   <div class="content-panel" id="contentPanel">
     <button class="close-button" id="closeButton">×</button>
@@ -36,7 +36,7 @@
   const heroContent = document.getElementById('heroContent')!;
   const contentPanel = document.getElementById('contentPanel')!;
   const panelContent = document.getElementById('panelContent')!;
-  const navButtons = document.querySelectorAll('.nav-button');
+  const navButtons = document.querySelectorAll('.nav-button[data-section]');
   const closeButton = document.getElementById('closeButton')!;
 
   const lines = new LineRenderer(canvas);

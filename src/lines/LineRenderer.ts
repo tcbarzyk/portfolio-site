@@ -20,8 +20,9 @@ const MAX_PIXEL_RATIO = 2;
 const LINE_WIDTH = 2.5;
 /** Width of a highlighted lane at full emphasis. */
 const LANE_WIDTH = 4.5;
-const DARK_COLOR = [255, 255, 255];
 const BACKGROUND_LINE_ALPHA = 0.07;
+/** Brightness of the two faint copies marking how far a vibrating line swings. */
+const BLUR_ALPHA = 0.4;
 /** Share of a line's brightness lost at the far end when fully tilted. */
 const FAR_FADE = 0.85;
 
@@ -33,8 +34,6 @@ export interface Pose {
   spacing: number;
   /** Line index that sits in the middle of the field. */
   center: number;
-  /** 0 draws in the configured color, 1 in white for a dark background. */
-  dark: number;
   /** 0 shades all lines evenly, 1 highlights the lanes and fades the rest. */
   emphasis: number;
   /**
@@ -102,7 +101,7 @@ export class LineRenderer {
   constructor(private readonly canvas: HTMLCanvasElement, options: LineRendererOptions = {}) {
     this.numLines = options.numLines ?? 40;
     this.defaultSpacing = options.spacing ?? 15;
-    this.color = options.color ?? '0, 0, 0';
+    this.color = options.color ?? '255, 255, 255';
     this.ctx = canvas.getContext('2d')!;
     this.pose = this.restPose();
     this.fromPose = this.pose;
@@ -132,7 +131,7 @@ export class LineRenderer {
 
   /** The arrangement used behind the title screen. */
   restPose(): Pose {
-    return { angle: 0, spacing: this.defaultSpacing, center: this.numLines / 2, dark: 0, emphasis: 0, tilt: 0 };
+    return { angle: 0, spacing: this.defaultSpacing, center: this.numLines / 2, emphasis: 0, tilt: 0 };
   }
 
   /**
@@ -229,7 +228,6 @@ export class LineRenderer {
       angle: mix('angle'),
       spacing: mix('spacing'),
       center: mix('center'),
-      dark: mix('dark'),
       emphasis: mix('emphasis'),
       tilt: mix('tilt'),
     };
@@ -240,7 +238,7 @@ export class LineRenderer {
   }
 
   private lineColor(lineIndex: number): { rgb: string; alpha: number } {
-    const { dark, emphasis } = this.pose;
+    const { emphasis } = this.pose;
     const centerDist = Math.abs(lineIndex - this.numLines / 2) / (this.numLines / 2);
     const evenAlpha = 0.3 * (1 - centerDist * 0.6);
     const { lane, distance } = this.nearestLane(lineIndex);
@@ -248,10 +246,7 @@ export class LineRenderer {
     // The lines around a lane dim along with its center line
     const dimming = this.ripples.brightness(distance < this.laneShading.length ? lane : lineIndex);
     const alpha = (evenAlpha + (emphasized - evenAlpha) * emphasis) * dimming;
-    let rgb = this.color
-      .split(',')
-      .map(Number)
-      .map((channel, i) => channel + (DARK_COLOR[i] - channel) * dark);
+    let rgb = this.color.split(',').map(Number);
     const tint = distance < this.laneShading.length ? this.palette?.lanes[this.lanes.indexOf(lane)] : undefined;
     if (!tint) return { rgb: rgb.map(Math.round).join(', '), alpha };
     const target = tint.split(',').map(Number);
@@ -278,7 +273,13 @@ export class LineRenderer {
 
     for (let i = 0; i < this.numLines; i++) {
       const { rgb, alpha } = this.lineColor(i);
-      this.drawLine(i, rgb, alpha, this.scaled(LINE_WIDTH + this.extraWidth(i)));
+      const width = this.scaled(LINE_WIDTH + this.extraWidth(i));
+      this.drawLine(i, rgb, alpha, width);
+      if (!this.ripples.isShaking(i)) continue;
+      // The eye sees a fast string as a blur between its two extremes
+      for (const side of [-1, 1]) {
+        this.drawLine(i, rgb, alpha * BLUR_ALPHA, width, (along) => side * this.ripples.shakeReach(i, along));
+      }
     }
 
     if (lights) this.renderLights();
@@ -337,7 +338,13 @@ export class LineRenderer {
   }
 
   /** Draw one line across the whole screen, including ripple displacement. */
-  private drawLine(lineIndex: number, rgb: string, alpha: number, width: number): void {
+  private drawLine(
+    lineIndex: number,
+    rgb: string,
+    alpha: number,
+    width: number,
+    displace = (along: number) => this.ripples.offset(lineIndex, along),
+  ): void {
     const { ctx } = this;
     const { tilt } = this.pose;
     const half = this.halfLength();
@@ -347,7 +354,7 @@ export class LineRenderer {
       const clamped = Math.min(along, half);
       // pointOnLine leaves ripples out, so notes and rings stay steady
       const point = this.pointOnLine(lineIndex, clamped);
-      points.push({ x: point.x, y: point.y + this.ripples.offset(lineIndex, clamped) });
+      points.push({ x: point.x, y: point.y + displace(clamped) });
       if (clamped === half) break;
     }
 

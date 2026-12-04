@@ -1,7 +1,7 @@
 export type Grade = 'perfect' | 'good' | 'miss';
 
 /** Largest timing error, in seconds, that still earns each grade. */
-export const HIT_WINDOWS = { perfect: 0.05, good: 0.11 };
+export const HIT_WINDOWS = { perfect: 0.065, good: 0.14 };
 const POINTS: Record<Grade, number> = { perfect: 100, good: 50, miss: 0 };
 /** Letting go of a hold this close to its end still completes it. */
 export const RELEASE_GRACE = 0.1;

@@ -58,6 +58,21 @@ export interface Glow {
   fadeIn: number;
 }
 
+/** A string ringing for as long as it's held, pinned where it's held. */
+export interface Shake {
+  /** Furthest sideways swing, in pixels. */
+  amplitude: number;
+  /** Vibrations per second. */
+  frequency: number;
+  /** The still point, in pixels along the line from the middle of the field. */
+  origin: number;
+  /** Length of the single arc running up the line from there. */
+  span: number;
+  /** Neighboring lines on each side that ring along, and the share each keeps. */
+  neighbors: number;
+  falloff: number;
+}
+
 interface Active {
   impulse: Impulse;
   age: number;
@@ -76,6 +91,7 @@ export class Ripples {
   private active: Active[] = [];
   private dims: Dim[] = [];
   private readonly glows = new Map<number, { glow: Glow; age: number }>();
+  private readonly shakes = new Map<number, { shake: Shake; age: number }>();
 
   add(impulse: Impulse): void {
     if (impulse.pluck) {
@@ -92,8 +108,40 @@ export class Ripples {
     if (!this.glows.has(line)) this.glows.set(line, { glow, age: 0 });
   }
 
+  /** Keep a line vibrating until `release`. Call again to change how strongly. */
+  shake(line: number, shake: Shake): void {
+    this.shakes.set(line, { shake, age: this.shakes.get(line)?.age ?? 0 });
+  }
+
   release(line: number): void {
     this.glows.delete(line);
+    this.shakes.delete(line);
+  }
+
+  /** Where the vibration of held lines puts this one right now. */
+  shakeOffset(line: number, along: number): number {
+    let total = 0;
+    for (const [source, { shake, age }] of this.shakes) {
+      const phase = age * shake.frequency * Math.PI * 2;
+      const arc = ((shake.origin - along) / shake.span) * Math.PI;
+      // A fainter, faster overtone keeps the swing from looking mechanical
+      const wave = Math.sin(arc) * Math.sin(phase) + 0.25 * Math.sin(arc * 3) * Math.sin(phase * 1.63);
+      total += swing(shake, line - source) * wave;
+    }
+    return total;
+  }
+
+  /** The widest the held vibration reaches at a position: the edge of its blur. */
+  shakeReach(line: number, along: number): number {
+    let total = 0;
+    for (const [source, { shake }] of this.shakes) {
+      total += swing(shake, line - source) * Math.sin(((shake.origin - along) / shake.span) * Math.PI);
+    }
+    return total;
+  }
+
+  isShaking(line: number): boolean {
+    return [...this.shakes].some(([source, { shake }]) => swing(shake, line - source) > 0);
   }
 
   /** Briefly fade a line. `amount` is the share of its brightness removed. */
@@ -106,19 +154,21 @@ export class Ripples {
     this.active = [];
     this.dims = [];
     this.glows.clear();
+    this.shakes.clear();
   }
 
   update(dt: number): void {
     for (const entry of this.active) entry.age += dt;
     for (const dim of this.dims) dim.age += dt;
     for (const entry of this.glows.values()) entry.age += dt;
+    for (const entry of this.shakes.values()) entry.age += dt;
     this.active = this.active.filter((entry) => entry.age < lifetime(entry.impulse));
     this.dims = this.dims.filter((dim) => dim.age < dim.duration);
   }
 
   /** Sideways displacement of a line at a position. */
   offset(line: number, along: number): number {
-    let total = 0;
+    let total = this.shakeOffset(line, along);
     for (const { impulse, age, vibrating } of this.active) {
       const { pluck } = impulse;
       if (!pluck || !vibrating) continue;
@@ -173,6 +223,11 @@ export class Ripples {
     const dim = this.dims.find((d) => d.line === line);
     return dim ? 1 - dim.amount * (1 - dim.age / dim.duration) : 1;
   }
+}
+
+function swing({ amplitude, neighbors, falloff }: Shake, steps: number): number {
+  const distance = Math.abs(steps);
+  return distance > neighbors ? 0 : amplitude * falloff ** distance;
 }
 
 /** How strongly and for how long an impulse has been acting on a line, if at all. */

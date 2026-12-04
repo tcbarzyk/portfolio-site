@@ -100,6 +100,28 @@ export const EFFECTS = {
   },
 };
 
+/** Extra life in a hold while it's being held. */
+export const HOLD = {
+  /** Pulses travelling down the tail: 2 is every eighth note. */
+  pulsesPerBeat: 2,
+  /** Strength when the hold starts, building to 1 at its end. */
+  startStrength: 0.55,
+  /** How long the pad and vibration react to a pulse landing. */
+  kickSeconds: 0.22,
+  pulse: { length: 130, alpha: 0.5 },
+  /**
+   * The lane ringing like a long pluck. `span` is the length of its arc as a
+   * share of the window height; `kick` is the extra swing as a pulse lands.
+   */
+  shake: { amplitude: 5.5, frequency: 13, span: 1.4, neighbors: 2, falloff: 0.6, kick: 0.7 },
+  /** Strength of the lane light on each pulse. */
+  tickPower: 0.3,
+  /** How far the pad bounces up on each pulse, 0 to 1. */
+  padBounce: 0.45,
+  /** Power of the reaction when a hold is completed. */
+  finishPower: 1,
+};
+
 /** How the playing field is viewed. */
 export const VIEW = {
   /** Perspective strength: 0 is the flat top-down view, 1 is steep. */

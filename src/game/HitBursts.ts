@@ -60,6 +60,12 @@ export class PadSpring {
     this.velocity = 0;
   }
 
+  /** Let a held pad jump up by `amount`, to spring back down. */
+  bounce(amount: number): void {
+    this.depth = 1 - amount;
+    this.velocity = 0;
+  }
+
   update(dt: number, held: boolean): void {
     const { stiffness, damping } = EFFECTS.pad;
     // Small fixed steps keep the spring stable through a slow frame

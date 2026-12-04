@@ -53,10 +53,10 @@ export async function enterField(lines: LineRenderer, container: HTMLElement, th
   // Let the title fade away on its own first
   if (!(await lines.animateTo({}, 0.45))) return false;
 
-  // Still, straight and dark
-  container.classList.add('dark');
+  // Still and straight, as the background takes on the song's color
+  container.classList.add('playing');
   lines.setEffect('straight', 0.8);
-  if (!(await lines.animateTo({ dark: 1 }, 0.8))) return false;
+  if (!(await lines.animateTo({}, 0.8))) return false;
 
   // Squeeze together, turn upright, then open out across the screen
   const center = lines.numLines / 2 - 0.5;
@@ -85,7 +85,7 @@ export async function leaveField(lines: LineRenderer, container: HTMLElement): P
   await lines.animateTo({ spacing: BUNDLE_SPACING, center, emphasis: 0 }, 0.45);
   await lines.animateTo({ angle: rest.angle }, 0.5);
   await lines.animateTo({ spacing: rest.spacing, center: rest.center }, 0.45);
-  container.classList.remove('dark');
+  container.classList.remove('playing');
   lines.setEffect('wave', 0.6);
-  await lines.animateTo({ dark: rest.dark }, 0.6);
+  await lines.animateTo({}, 0.6);
 }

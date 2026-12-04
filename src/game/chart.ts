@@ -75,10 +75,12 @@ export const prototypeChart: Chart = {
   offset: 0.023,
   endBeat: 92,
   notes: [
-    // Warm-up on the beat (beats 0-3 are the count-in)
-    ...phrase(4, 1, [1, 2, 1, 2, 0, 1, 2, 3]),
-    // Running eighths
-    ...phrase(12, 0.5, [0, 1, 2, 3, 2, 1, 0, null, 3, 2, 1, 0, 1, 2, 3, null]),
+    // Long holds to open (beats 0-3 are the count-in)
+    ...holds(4, 3.5, 1),
+    ...holds(8, 3.5, 2),
+    ...holds(12, 1.5, 0),
+    ...holds(14, 1.5, 3),
+    ...holds(16, 3.5, 0, 3),
     // Chords
     ...chord(20, 0, 3),
     ...chord(21, 1, 2),

@@ -11,19 +11,12 @@ export const content = {
   resume: {
     title: 'Resume',
     html: `
-      <div style="width: 100%; height: 70vh; margin-bottom: 20px; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; background: #f5f5f5;">
-        <iframe 
-          src="${resume.pdfPath}" 
-          width="100%" 
-          height="100%" 
-          style="border: none;"
-          title="Resume PDF">
-        </iframe>
+      <div class="resume-frame">
+        <iframe src="${resume.pdfPath}#toolbar=0&navpanes=0&view=FitH" title="Resume PDF"></iframe>
       </div>
-      <a href="${resume.pdfPath}" download style="display: inline-block; padding: 12px 24px; background: #000; color: #fff; text-decoration: none; border-radius: 6px; font-weight: 600; transition: background 0.2s;">
+      <a class="download-button" href="${resume.pdfPath}" download>
         Download PDF
       </a>
-      </div>
     `
   },
   projects: {

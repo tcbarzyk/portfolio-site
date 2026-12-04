@@ -2,9 +2,10 @@ import type { LineRenderer } from '../lines/LineRenderer';
 import { AutoPlayer } from './AutoPlayer';
 import { beatToSeconds, notePower, type Chart } from './chart';
 import { ComboNumeral } from './ComboNumeral';
-import { byPower, EFFECTS, LANE_SHADING, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
+import { byPower, EFFECTS, HOLD, LANE_SHADING, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
+import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
 import { Judge, type Grade, type TimedNote } from './judge';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { ScoreCounter } from './ScoreCounter';
@@ -56,6 +57,7 @@ export class RhythmGame {
   /** Lane each active mouse button or finger is pressing. */
   private readonly pointers = new Map<number, number>();
   private readonly bursts = new HitBursts();
+  private readonly holds = new HoldEffects();
   private readonly combo = new ComboNumeral();
   private readonly score: ScoreCounter;
   private readonly scoreBox: HTMLElement;
@@ -181,6 +183,7 @@ export class RhythmGame {
       .sort((a, b) => a.time - b.time);
     this.judge = new Judge(notes);
     this.bursts.clear();
+    this.holds.clear();
     this.combo.reset();
     this.streaks.clear();
     this.resetAuto();
@@ -246,7 +249,7 @@ export class RhythmGame {
     const note = this.judge.release(lane, this.songTime(timestamp));
     if (!note) return;
     if (note.hold!.state === 'completed') {
-      this.react(note, 'perfect');
+      this.finishHold(note);
     } else {
       this.dimLane(lane);
       this.showGrade('miss', 'released early');
@@ -299,6 +302,31 @@ export class RhythmGame {
     else this.score.pop(color, strength);
   }
 
+  /** A completed hold pays off with a full-strength hit. */
+  private finishHold(note: TimedNote): void {
+    this.react({ ...note, power: HOLD.finishPower }, 'perfect');
+  }
+
+  /** A pulse has run down a held tail into its pad: flash the lane and bounce the pad. */
+  private pulseHold(note: TimedNote): void {
+    const { lines } = this.options;
+    const impulse = hitImpulse({
+      line: this.field.lanes[note.lane],
+      origin: this.hitAlong(),
+      grade: 'good',
+      power: HOLD.tickPower,
+      color: this.laneColor(note.lane),
+    });
+    // The lane is already ringing, and a separate pluck would break up its swing
+    delete impulse.pluck;
+    lines.ripples.add(impulse);
+    this.pads[note.lane].bounce(HOLD.padBounce);
+  }
+
+  private pulseInterval(): number {
+    return 60 / this.options.chart.bpm / HOLD.pulsesPerBeat;
+  }
+
   private laneColor(lane: number): string {
     return this.options.chart.theme.lanes[lane];
   }
@@ -313,8 +341,18 @@ export class RhythmGame {
     const { lines } = this.options;
     this.field.lanes.forEach((line, lane) => {
       const note = this.judge.notes.find((n) => n.lane === lane && n.hold?.state === 'holding');
-      if (note) lines.ripples.hold(line, holdGlow(this.laneColor(lane)));
-      else lines.ripples.release(line);
+      if (!note) return lines.ripples.release(line);
+      lines.ripples.hold(line, holdGlow(this.laneColor(lane)));
+      const { amplitude, frequency, span, neighbors, falloff, kick } = HOLD.shake;
+      const strength = this.holds.charge(note, this.songTime(performance.now())) + kick * this.holds.kick(lane);
+      lines.ripples.shake(line, {
+        amplitude: amplitude * this.field.unit * strength,
+        frequency,
+        origin: this.hitAlong(),
+        span: this.options.container.clientHeight * span,
+        neighbors,
+        falloff,
+      });
     });
   }
 
@@ -502,7 +540,7 @@ export class RhythmGame {
       const { missed, completed } = this.judge.update(time);
       if (missed.length > 0) this.showGrade('miss', 'miss');
       for (const note of missed) this.dimLane(note.lane);
-      for (const note of completed) this.react(note, 'perfect');
+      for (const note of completed) this.finishHold(note);
       this.updateStats();
       this.lightHolds();
       const untilFirst = beatToSeconds(chart, chart.notes[0].beat) - time;
@@ -592,6 +630,8 @@ export class RhythmGame {
     }
     const held = this.playing ? this.judge.notes.find((note) => note.hold?.state === 'holding') : undefined;
     this.score.surge(held ? this.laneColor(held.lane) : null, dt);
+    const activeHolds = this.playing ? this.judge.notes.filter((note) => note.hold?.state === 'holding') : [];
+    for (const note of this.holds.update(dt, time, activeHolds, this.pulseInterval())) this.pulseHold(note);
     this.pads.forEach((pad, lane) => pad.update(dt, this.held.has(lane)));
 
     const { lines } = this.options;
@@ -642,7 +682,19 @@ export class RhythmGame {
       height,
     });
 
-    // Tails go underneath the targets and note heads
+    const onLane = (lane: number, along: number, side: number) => {
+      const point = lines.pointOnLine(lanes[lane], along);
+      const shake = lines.ripples.shakeOffset(lanes[lane], along);
+      return lines.toScreen({ x: point.x, y: point.y + side + shake });
+    };
+
+    lines.renderLights();
+    lines.overlayContext();
+
+    this.drawPillars(ctx, height);
+
+    // Tails are solid and drawn over the lines and their light, which would
+    // otherwise stripe them. Targets and note heads still go on top.
     for (const note of notes) {
       const { hold, lane } = note;
       if (!hold || hold.state === 'completed') continue;
@@ -653,7 +705,12 @@ export class RhythmGame {
       const near = alongAt(from);
       const far = Math.max(alongAt(hold.end), farEnd - noteDepth);
       if (far > bottomEdge || near < far) continue;
-      slab(footprint(lane, Math.min(near, bottomEdge), far, noteWidth * SIZE.tailWidth));
+      const tailWidth = noteWidth * SIZE.tailWidth;
+      // A held tail rings with its lane, so it needs more than four corners
+      if (holding) traceRibbon({ ctx, at: onLane }, lane, far, Math.min(near, bottomEdge), tailWidth);
+      else slab(footprint(lane, Math.min(near, bottomEdge), far, tailWidth));
+      ctx.fillStyle = `rgb(${this.options.chart.theme.background})`;
+      ctx.fill();
       ctx.fillStyle =
         note.grade === 'miss' || hold.state === 'dropped'
           ? 'rgba(255, 107, 107, 0.2)'
@@ -663,10 +720,20 @@ export class RhythmGame {
       ctx.fill();
     }
 
-    lines.renderLights();
-    lines.overlayContext();
-
-    this.drawPillars(ctx, height);
+    const holdView: HoldView = {
+      ctx,
+      time,
+      unit,
+      opacity: this.overlayAlpha,
+      alongAt,
+      farEnd,
+      approach,
+      at: onLane,
+      tailWidth: noteWidth * SIZE.tailWidth,
+    };
+    for (const note of activeHolds) {
+      this.holds.drawField(holdView, note, this.laneColor(note.lane), this.pulseInterval());
+    }
 
     lanes.forEach((_, lane) => {
       const { x, y } = this.target(lane);
