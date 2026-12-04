@@ -47,6 +47,16 @@ function phrase(startBeat: number, step: number, lanes: (number | null)[]): Note
   return lanes.flatMap((lane, i) => (lane === null ? [] : [{ beat: startBeat + i * step, lane }]));
 }
 
+/** Notes that start together. */
+function chord(beat: number, ...lanes: number[]): Note[] {
+  return lanes.map((lane) => ({ beat, lane }));
+}
+
+/** Holds of equal length that start together. */
+function holds(beat: number, length: number, ...lanes: number[]): Note[] {
+  return lanes.map((lane) => ({ beat, lane, length }));
+}
+
 export const prototypeChart: Chart = {
   audio: '/music/metronome-100bpm.mp3',
   bpm: 100,
@@ -63,21 +73,56 @@ export const prototypeChart: Chart = {
     background: '10, 12, 20',
   },
   offset: 0.023,
-  endBeat: 30,
+  endBeat: 92,
   notes: [
-    // One lane, then two (beats 0-3 are the count-in)
-    ...phrase(4, 1, [1, 1, 1, 2, 1, 2]),
-    // Four lanes
-    ...phrase(10, 1, [0, 1, 2, 3]),
-    // Off-beats
-    ...phrase(14, 0.5, [3, 2, null, 2, 1, 1, 0, null]),
-    // Single hold
-    { beat: 18, lane: 1, length: 2 },
-    // Two at once
-    { beat: 21, lane: 0, length: 2 },
-    { beat: 21, lane: 3, length: 2 },
-    // A hold with taps alongside
-    { beat: 24, lane: 0, length: 4 },
-    ...phrase(25, 1, [2, 3, 2]),
+    // Warm-up on the beat (beats 0-3 are the count-in)
+    ...phrase(4, 1, [1, 2, 1, 2, 0, 1, 2, 3]),
+    // Running eighths
+    ...phrase(12, 0.5, [0, 1, 2, 3, 2, 1, 0, null, 3, 2, 1, 0, 1, 2, 3, null]),
+    // Chords
+    ...chord(20, 0, 3),
+    ...chord(21, 1, 2),
+    ...chord(22, 0, 2),
+    ...chord(23, 1, 3),
+    ...chord(24, 0, 1),
+    ...chord(25, 2, 3),
+    ...phrase(26, 0.5, [1, 2]),
+    ...chord(27, 0, 3),
+    // Syncopation
+    ...phrase(28, 0.5, [1, null, null, 2, null, null, 0, null, null, 3, null, 2, 1, null, 3, null]),
+    // Holds with taps in the other hand
+    ...holds(36, 3.5, 0),
+    ...phrase(36.5, 0.5, [2, null, 3, 2, null, 3, 2]),
+    ...holds(40, 3.5, 3),
+    ...phrase(40.5, 0.5, [1, 0, 1, null, 0, 1, 0]),
+    // Trills, inner then outer
+    ...phrase(44, 0.5, [1, 2, 1, 2, 1, 2, 1, 2, 0, 3, 0, 3, 0, 3, 0, 3]),
+    // Sixteenth bursts with room to breathe
+    ...phrase(52, 0.25, [0, 1, 2, 3]),
+    ...phrase(54, 0.25, [3, 2, 1, 0]),
+    ...chord(55, 1, 3),
+    // Bursts joined into runs
+    ...phrase(56, 0.25, [0, 1, 2, 3]),
+    ...phrase(57, 0.5, [2, 1]),
+    ...phrase(58, 0.25, [3, 2, 1, 0]),
+    ...phrase(59, 0.5, [1, 2]),
+    ...phrase(60, 0.25, [0, 1, 0, 1]),
+    ...phrase(61, 0.25, [2, 3, 2, 3]),
+    ...chord(62, 1, 2),
+    ...chord(63, 0, 3),
+    // Paired holds, then a long one under a trill
+    ...holds(64, 1.5, 0, 3),
+    ...holds(66, 1.5, 1, 2),
+    ...holds(68, 3.5, 0),
+    ...phrase(69, 0.5, [2, 3, 2, 3, 2]),
+    // Finale
+    ...phrase(72, 0.5, [0, 2, 1, 3, 0, 2, 1, 3, 3, 1, 2, 0, 3, 1, 2, 0]),
+    ...chord(80, 0, 1),
+    ...chord(81, 2, 3),
+    ...phrase(82, 0.5, [0, 1, 2, 3]),
+    ...chord(84, 0, 3),
+    ...phrase(84.5, 0.5, [1, 2, 1]),
+    ...phrase(86, 0.25, [0, 1, 2, 3, 2, 3, 1, 0]),
+    ...holds(88, 2, 2, 3),
   ],
 };

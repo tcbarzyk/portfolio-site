@@ -154,8 +154,11 @@ export const TEXT = {
     lean: 1.5,
     /** Height kept as it leans back, 1 being full height. */
     squash: 0.84,
-    /** Streaks that make the whole field ripple and the number step up. */
-    milestones: [10, 25, 50, 100],
+    /**
+     * Streaks that make the whole field ripple: the early ones listed, then
+     * every multiple of `every` with no upper limit.
+     */
+    milestones: { early: [10, 25], every: 50 },
     /** Brightness and font weight before the first milestone, then after each. */
     alpha: [0.16, 0.24, 0.32, 0.4],
     weights: [300, 400, 700, 900],
@@ -171,6 +174,30 @@ export const TEXT = {
   milestoneRipple: { alpha: 0.4, width: 3, duration: 0.55, amplitude: 9, delay: 0.022, falloff: 0.94 },
   /** The timing word under the pads spreads its letters as it fades. */
   grade: { duration: 600, spacingFrom: 0.1, spacingTo: 0.7 },
+};
+
+/** The score beside the lanes and how it reacts to points. */
+export const SCORE = {
+  /** Where its bottom edge sits (share of window height) and its gap from the lanes. */
+  position: { y: 0.66, gap: 22, minimumRoom: 190 },
+  /** A good hit's strength relative to a perfect one. */
+  goodStrength: 0.45,
+  /** The jump, color flash and digit ripple when points land. */
+  pop: { scale: 0.14, duration: 320, hop: 0.1, glow: 0.25, stagger: 30 },
+  /** Swelling glow while a note is held. */
+  surge: { scale: 0.12, glow: 0.6, attack: 0.1, pulsesPerSecond: 3.3 },
+  /** Light that carries points from a pad to the score. Set `enabled` to false to remove it. */
+  streak: {
+    enabled: true,
+    duration: 0.22,
+    /** Length of the tail, as a share of the path. */
+    tail: 0.45,
+    width: [2, 5] as Range,
+    alpha: [0.35, 0.95] as Range,
+    /** How far below the pads the path runs. */
+    dip: 17,
+    segments: 22,
+  },
 };
 
 export function byPower([weak, strong]: Range, power: number): number {

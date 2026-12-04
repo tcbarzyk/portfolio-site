@@ -1,12 +1,14 @@
 import type { LineRenderer } from '../lines/LineRenderer';
+import { AutoPlayer } from './AutoPlayer';
 import { beatToSeconds, notePower, type Chart } from './chart';
 import { ComboNumeral } from './ComboNumeral';
-import { byPower, EFFECTS, SIZE, TEXT, VIEW } from './effectsConfig';
+import { byPower, EFFECTS, LANE_SHADING, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { Judge, type Grade, type TimedNote } from './judge';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { ScoreCounter } from './ScoreCounter';
+import { ScoreStreaks } from './ScoreStreaks';
 import { SongPlayer } from './SongPlayer';
 import { enterField, fieldLayout, HIT_ANCHOR, leaveField, type Field } from './transitions';
 import './game.css';
@@ -37,6 +39,7 @@ export class RhythmGame {
   private readonly root: HTMLDivElement;
   private readonly hud: Record<'score' | 'progress' | 'grade' | 'message' | 'offset', HTMLElement>;
   private readonly restartButton: HTMLButtonElement;
+  private readonly autoButton: HTMLButtonElement;
   private readonly abort = new AbortController();
 
   private buffer: AudioBuffer | null = null;
@@ -55,7 +58,14 @@ export class RhythmGame {
   private readonly bursts = new HitBursts();
   private readonly combo = new ComboNumeral();
   private readonly score: ScoreCounter;
+  private readonly scoreBox: HTMLElement;
+  private readonly streaks = new ScoreStreaks();
+  /** Where streaks land, or null when there's no room for the score beside the lanes. */
+  private scoreAnchor: { x: number; y: number } | null = null;
   private readonly pads = LANE_CODES.map(() => new PadSpring());
+  /** While true the game plays itself and ignores the player's lane input. */
+  private auto = false;
+  private readonly autoPlayer = new AutoPlayer();
 
   constructor(private readonly options: RhythmGameOptions) {
     this.player = new SongPlayer(options.context);
@@ -63,8 +73,14 @@ export class RhythmGame {
     this.root.className = 'game';
     this.root.innerHTML = `
       <button class="game-button game-exit" type="button">Exit (Esc)</button>
+      <button class="game-button game-auto" type="button" aria-pressed="false">Auto: off</button>
       <div class="game-progress" data-hud="progress"></div>
-      <div class="game-score" data-hud="score"></div>
+      <div class="game-score">
+        <div class="score-body">
+          <div class="score-label">Score</div>
+          <div class="score-value" data-hud="score"></div>
+        </div>
+      </div>
       <div class="game-grade" data-hud="grade"></div>
       <div class="game-center">
         <p data-hud="message" role="status">Loading…</p>
@@ -80,8 +96,10 @@ export class RhythmGame {
       message: find('message'),
       offset: find('offset'),
     };
-    this.score = new ScoreCounter(this.hud.score);
+    this.scoreBox = this.root.querySelector<HTMLElement>('.game-score')!;
+    this.score = new ScoreCounter(this.hud.score, this.root.querySelector<HTMLElement>('.score-body')!);
     this.restartButton = this.root.querySelector<HTMLButtonElement>('.game-restart')!;
+    this.autoButton = this.root.querySelector<HTMLButtonElement>('.game-auto')!;
   }
 
   async start(): Promise<void> {
@@ -103,6 +121,7 @@ export class RhythmGame {
     this.root.addEventListener('pointerdown', this.onPointerDown, { signal });
     this.root.querySelector('.game-exit')!.addEventListener('click', () => this.exit(), { signal });
     this.restartButton.addEventListener('click', () => this.begin(), { signal });
+    this.autoButton.addEventListener('click', () => this.toggleAuto(), { signal });
 
     this.showOffset();
     this.frameId = requestAnimationFrame(this.tick);
@@ -111,6 +130,7 @@ export class RhythmGame {
     const loading = this.load();
     if (!(await enterField(lines, container, this.options.chart.theme)) || signal.aborted) return;
     this.applyField();
+    this.placeScore();
     this.ready = true;
     this.root.classList.add('ready');
 
@@ -162,6 +182,8 @@ export class RhythmGame {
     this.judge = new Judge(notes);
     this.bursts.clear();
     this.combo.reset();
+    this.streaks.clear();
+    this.resetAuto();
     this.hud.progress.style.transform = 'scaleX(0)';
     this.options.lines.ripples.clear();
     this.playing = true;
@@ -175,12 +197,16 @@ export class RhythmGame {
   private finish(): void {
     this.playing = false;
     this.player.stop();
+    this.resetAuto();
     const { counts, maxCombo, meanError } = this.judge;
     const ms = Math.round(meanError * 1000);
     const holds = this.judge.notes.filter((note) => note.hold);
     const completed = holds.filter((note) => note.hold!.state === 'completed').length;
     this.clearGrade();
     this.combo.reset();
+    this.streaks.clear();
+    this.score.set(this.judge.score);
+    this.score.surge(null, 1);
     this.hud.progress.style.transform = 'scaleX(1)';
     this.hud.message.textContent =
       `Perfect ${counts.perfect} · Good ${counts.good} · Miss ${counts.miss}\n` +
@@ -196,18 +222,25 @@ export class RhythmGame {
   }
 
   private press(lane: number, timestamp: number): void {
+    if (!this.auto) this.strike(lane, this.songTime(timestamp));
+  }
+
+  /** Put a pad down and judge it against the song position `time`. */
+  private strike(lane: number, time: number): void {
     this.held.add(lane);
     this.pads[lane].strike();
     if (!this.playing) return;
-    const hit = this.judge.press(lane, this.songTime(timestamp));
+    const before = this.judge.score;
+    const hit = this.judge.press(lane, time);
     if (!hit) return;
-    this.react(hit.note, hit.grade);
+    this.react(hit.note, hit.grade, this.judge.score - before);
     const timing = hit.grade === 'perfect' ? '' : hit.error < 0 ? ' · early' : ' · late';
     this.showGrade(hit.grade, hit.grade + timing);
     this.updateStats();
   }
 
   private release(lane: number, timestamp: number): void {
+    if (this.auto) return;
     this.held.delete(lane);
     if (!this.playing) return;
     const note = this.judge.release(lane, this.songTime(timestamp));
@@ -222,13 +255,33 @@ export class RhythmGame {
   }
 
   private releaseAll = (): void => {
+    // The auto player manages its own pads
+    if (this.auto) return;
     const now = performance.now();
     for (const lane of [...this.held]) this.release(lane, now);
     this.pointers.clear();
   };
 
+  private toggleAuto(): void {
+    const enable = !this.auto;
+    // Let go of whatever is down, whoever pressed it, before handing over
+    this.auto = false;
+    this.releaseAll();
+    this.autoPlayer.clear();
+    this.auto = enable;
+    this.autoButton.textContent = `Auto: ${enable ? 'on' : 'off'}`;
+    this.autoButton.setAttribute('aria-pressed', String(enable));
+    this.autoButton.blur();
+  }
+
+  /** Forget the auto player's presses between runs of the song. */
+  private resetAuto(): void {
+    this.autoPlayer.clear();
+    if (this.auto) this.held.clear();
+  }
+
   /** Pluck the lane's line and burst the note over its pad. */
-  private react(note: TimedNote, grade: 'perfect' | 'good'): void {
+  private react(note: TimedNote, grade: 'perfect' | 'good', points = 0): void {
     const { lines } = this.options;
     const { power = 1 } = note;
     const color = this.laneColor(note.lane);
@@ -240,6 +293,10 @@ export class RhythmGame {
     }
     lines.ripples.add(impulse);
     this.bursts.add(note.lane, color, power, grade);
+
+    const strength = (grade === 'perfect' ? 1 : SCORE.goodStrength) * (0.5 + 0.5 * power);
+    if (SCORE.streak.enabled && this.scoreAnchor) this.streaks.add(note.lane, color, strength, points);
+    else this.score.pop(color, strength);
   }
 
   private laneColor(lane: number): string {
@@ -285,7 +342,7 @@ export class RhythmGame {
   }
 
   private updateStats(): void {
-    this.score.set(this.judge.score);
+    this.score.set(this.judge.score - this.streaks.pending);
     if (this.combo.set(this.judge.combo)) this.celebrate();
   }
 
@@ -375,6 +432,8 @@ export class RhythmGame {
     // Effects are tied to line numbers, which may have just changed lanes
     lines.ripples.clear();
     void lines.animateTo({ spacing: field.spacing, center: field.center }, 0);
+    this.streaks.clear();
+    this.placeScore();
   };
 
   /** Work out lane positions and sizes for the current window. */
@@ -383,6 +442,32 @@ export class RhythmGame {
     this.field = fieldLayout(lines.numLines, container.clientWidth, container.clientHeight);
     this.root.style.setProperty('--unit', String(this.field.unit));
     return this.field;
+  }
+
+  /** Stand the score just outside the left lane, leaning along it, if it fits. */
+  private placeScore(): void {
+    const { lines, container } = this.options;
+    const { lanes, unit } = this.field;
+    const { y, gap, minimumRoom } = SCORE.position;
+    const height = container.clientHeight;
+    // The outermost line of the left lane; higher indices are further left
+    const edge = lanes[0] + LANE_SHADING.length - 1;
+    /** The point on that line at a screen row, undoing the perspective. */
+    const onEdge = (row: number) => {
+      const up = HIT_ANCHOR + 0.5 - row;
+      const along = height * (HIT_ANCHOR - up / (1 - lines.tilt * up));
+      return lines.toScreen(lines.pointOnLine(edge, along));
+    };
+    const low = onEdge(y);
+    const high = onEdge(y - 0.1);
+    const x = low.x - gap * unit;
+    const fits = x >= minimumRoom * unit;
+    this.scoreAnchor = fits ? { x, y: low.y } : null;
+    this.scoreBox.classList.toggle('beside', fits);
+    this.scoreBox.style.left = fits ? `${x}px` : '';
+    this.scoreBox.style.top = fits ? `${low.y}px` : '';
+    const lean = Math.atan2(high.x - low.x, low.y - high.y);
+    this.scoreBox.style.setProperty('--lean', `${-lean}rad`);
   }
 
   private hitAlong(): number {
@@ -405,6 +490,15 @@ export class RhythmGame {
 
     const time = this.playing ? this.songTime(performance.now()) : 0;
     if (this.playing) {
+      if (this.auto) {
+        this.autoPlayer.update(
+          time,
+          this.judge.notes,
+          // Judged at the note's own time, so a late frame still counts as exact
+          (note) => this.strike(note.lane, note.time),
+          (lane) => this.held.delete(lane),
+        );
+      }
       const { missed, completed } = this.judge.update(time);
       if (missed.length > 0) this.showGrade('miss', 'miss');
       for (const note of missed) this.dimLane(note.lane);
@@ -492,6 +586,12 @@ export class RhythmGame {
   private draw(time: number, dt: number, height: number): void {
     this.bursts.update(dt);
     this.combo.update(dt);
+    for (const streak of this.streaks.update(dt)) {
+      this.score.set(this.judge.score - this.streaks.pending);
+      this.score.pop(streak.color, streak.strength);
+    }
+    const held = this.playing ? this.judge.notes.find((note) => note.hold?.state === 'holding') : undefined;
+    this.score.surge(held ? this.laneColor(held.lane) : null, dt);
     this.pads.forEach((pad, lane) => pad.update(dt, this.held.has(lane)));
 
     const { lines } = this.options;
@@ -606,6 +706,17 @@ export class RhythmGame {
     }
 
     this.drawSnaps(ctx, noteWidth, (lane, width, thickness) => bar(lane, hitAlong, width, noteDepth * thickness));
+
+    if (this.scoreAnchor) {
+      const belowPad = (lane: number) => {
+        const { x, y } = this.target(lane);
+        return { x, y: y + targetDepth / 2 };
+      };
+      // Left of the first pad, where the path is free to climb to the score
+      const clearX = this.target(0).x - targetWidth / 2 - 16 * unit;
+      const end = { x: this.scoreAnchor.x - 70 * unit, y: this.scoreAnchor.y + 6 * unit };
+      this.streaks.draw(ctx, belowPad, end, clearX, unit, this.overlayAlpha);
+    }
     ctx.globalAlpha = 1;
   }
 }

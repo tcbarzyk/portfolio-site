@@ -44,6 +44,17 @@
   left: 1rem;
 }
 
+.game-auto {
+  position: absolute;
+  top: 4rem;
+  left: 1rem;
+}
+
+.game-auto[aria-pressed='true'] {
+  border-color: rgb(var(--accent));
+  background: rgba(var(--accent), 0.25);
+}
+
 .game-progress {
   position: absolute;
   top: 0;
@@ -55,18 +66,56 @@
   transform-origin: left;
 }
 
+/* Top right by default; `.beside` stands it next to the lanes instead */
 .game-score {
   position: absolute;
   top: 1rem;
   right: 1.25rem;
-  display: flex;
-  font-size: calc(1.5rem * var(--unit));
-  font-weight: 300;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
+  text-align: right;
   color: rgb(var(--accent));
   /* Lifts the accent so it stays readable on the dark background */
-  filter: brightness(1.25);
+  filter: brightness(1.35);
+  pointer-events: none;
+}
+
+.game-score.beside {
+  right: auto;
+  /* Positioned by its bottom right corner, then leaned along the lane */
+  transform-origin: 100% 100%;
+  transform: translate(-100%, -100%) skewX(var(--lean));
+}
+
+.score-body {
+  transform-origin: 100% 50%;
+}
+
+.score-label {
+  margin-bottom: 0.4em;
+  font-size: calc(0.8rem * var(--unit));
+  letter-spacing: 0.45em;
+  /* Offsets the spacing that trails the last letter */
+  margin-right: -0.45em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.score-value {
+  display: flex;
+  justify-content: flex-end;
+  font-size: calc(1.6rem * var(--unit));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transform-origin: 100% 50%;
+}
+
+.beside .score-value {
+  font-size: calc(3.4rem * var(--unit));
+}
+
+.score-separator {
+  display: block;
+  height: 1em;
 }
 
 /* Each column is a window onto a vertical strip of the ten digits */

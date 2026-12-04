@@ -13,6 +13,13 @@ export interface FieldView {
 const STRIP = 2;
 
 /** The large streak count standing behind the far end of the field. */
+/** How many milestones a streak of this length has passed. */
+export function milestonesPassed(combo: number): number {
+  const { early, every } = TEXT.combo.milestones;
+  const listed = early.filter((milestone) => milestone < every && combo >= milestone).length;
+  return listed + Math.floor(combo / every);
+}
+
 export class ComboNumeral {
   value = 0;
   /** The number is painted flat here first, then bent onto the screen. */
@@ -32,14 +39,14 @@ export class ComboNumeral {
       return false;
     }
     this.sincePulse = 0;
-    const reached = TEXT.combo.milestones.includes(value);
+    const reached = milestonesPassed(value) > milestonesPassed(previous);
     if (reached) this.sinceMilestone = 0;
     return reached;
   }
 
   /** How many milestones the streak has passed. */
   get tier(): number {
-    return TEXT.combo.milestones.filter((milestone) => this.value >= milestone).length;
+    return milestonesPassed(this.value);
   }
 
   reset(): void {
@@ -108,7 +115,8 @@ export class ComboNumeral {
       const level = Math.min(tier, combo.weights.length - 1);
       const pulse = Math.max(1 - this.sincePulse / combo.pulseSeconds, 0) ** 2;
       const burst = Math.min(this.sinceMilestone / combo.milestoneSeconds, 1);
-      const scale = 1 + tier * combo.growth + pulse * combo.pulse;
+      // Size stops growing with the brightness, so a long streak stays on screen
+      const scale = 1 + level * combo.growth + pulse * combo.pulse;
       ctx.font = `${combo.weights[level]} ${size * scale}px 'IBM Plex Sans', sans-serif`;
       ctx.fillStyle = shade(color, 0.35);
       ctx.globalAlpha = (combo.alpha[level] + pulse * 0.14) * opacity;
