@@ -1,0 +1,54 @@
+/** Short silence before the audio starts. */
+const LEAD_IN_SECONDS = 0.5;
+const FADE_SECONDS = 0.3;
+
+/** Plays one song and reports the position the listener is currently hearing. */
+export class SongPlayer {
+  private source: AudioBufferSourceNode | null = null;
+  private gain: GainNode | null = null;
+  private startAt = 0;
+
+  constructor(private readonly context: AudioContext) {}
+
+  async load(url: string): Promise<AudioBuffer> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Could not load ${url} (${response.status})`);
+    return this.context.decodeAudioData(await response.arrayBuffer());
+  }
+
+  play(buffer: AudioBuffer): void {
+    this.stop();
+    this.gain = this.context.createGain();
+    this.gain.connect(this.context.destination);
+    this.source = this.context.createBufferSource();
+    this.source.buffer = buffer;
+    this.source.connect(this.gain);
+    this.startAt = this.context.currentTime + LEAD_IN_SECONDS;
+    this.source.start(this.startAt);
+  }
+
+  stop(): void {
+    if (!this.source || !this.gain) return;
+    const end = this.context.currentTime + FADE_SECONDS;
+    this.gain.gain.setValueAtTime(1, this.context.currentTime);
+    this.gain.gain.linearRampToValueAtTime(0, end);
+    this.source.stop(end);
+    this.source = null;
+    this.gain = null;
+  }
+
+  /** Song position in seconds at a `performance.now()` timestamp. Negative during the lead-in. */
+  timeAt(performanceTime: number): number {
+    const now = performance.now();
+    const stamp = this.context.getOutputTimestamp?.();
+    let audible: number | null = null;
+    // The output timestamp accounts for device latency and advances smoothly,
+    // but some browsers report zeros or leave it unimplemented
+    if (stamp?.contextTime && stamp.performanceTime) {
+      const estimate = stamp.contextTime + (now - stamp.performanceTime) / 1000;
+      if (Math.abs(estimate - this.context.currentTime) < 0.5) audible = estimate;
+    }
+    audible ??= this.context.currentTime - (this.context.outputLatency || this.context.baseLatency || 0);
+    return audible - (now - performanceTime) / 1000 - this.startAt;
+  }
+}

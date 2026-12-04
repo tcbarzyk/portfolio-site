@@ -80,6 +80,21 @@
   color: #ffffff;
 }
 
+.play-button {
+  margin-top: 1.5rem;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.9rem;
+  background: transparent;
+  border: none;
+  color: #000000;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.play-button:hover {
+  opacity: 1;
+}
+
 .content-panel {
   position: absolute;
   top: 50%;
