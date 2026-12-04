@@ -18,10 +18,14 @@ const LABEL_WIDTH = 13;
 export interface ResultsOptions {
   /** The song's stable name, shown as the command's argument. */
   id: string;
+  /** The mods it was played with, as command flags. */
+  flags: string;
   title: string;
+  /** True if the song was cut short by a miss. */
+  failed: boolean;
   results: Results;
   /** Why the score is worth a remark, if it is. */
-  remark: 'new best' | 'auto, not saved' | null;
+  remark: 'new best' | 'auto, not saved' | 'failed, not saved' | null;
   onRetry: () => void;
   onSongs: () => void;
 }
@@ -60,7 +64,7 @@ export class ResultsScreen {
     if (results.rank === 'S') this.root.style.setProperty('--accent', RESULTS.gold);
     this.root.innerHTML = `
       <p class="results-command"><span></span></p>
-      <p class="results-line pending">&gt; finished: ${escapeHtml(options.title.toLowerCase())}</p>
+      <p class="results-line pending">&gt; ${options.failed ? 'failed' : 'finished'}: ${escapeHtml(options.title.toLowerCase())}</p>
       <div class="results-body">
         <div class="results-rank" role="img" aria-label="Rank ${results.rank}">
           ${LETTERS[results.rank]
@@ -111,7 +115,7 @@ export class ResultsScreen {
   print(): void {
     const { typing, line, pixel } = RESULTS.delay;
     const command = this.root.querySelector<HTMLElement>('.results-command span')!;
-    const text = `$ results ${this.options.id}`;
+    const text = `$ results ${this.options.id}${this.options.flags}`;
     this.queue = [...text].map((_, i) => ({
       delay: typing,
       run: () => (command.textContent = text.slice(0, i + 1)),

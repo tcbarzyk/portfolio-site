@@ -53,11 +53,14 @@ export class Judge {
   private interrupted: TimedNote[] = [];
 
   get score(): number {
-    return Math.round(this.points);
+    return Math.round(this.points * this.multiplier);
   }
 
   /** `notes` must be sorted by time. */
-  constructor(readonly notes: TimedNote[]) {}
+  constructor(
+    readonly notes: TimedNote[],
+    private readonly multiplier = 1,
+  ) {}
 
   /**
    * The notes in play at `time`, from those just finished to those due within

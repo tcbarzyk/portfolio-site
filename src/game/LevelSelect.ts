@@ -4,9 +4,11 @@ import { MENU } from './effectsConfig';
 import { escapeHtml } from './html';
 import { importFile } from './importer';
 import { imported, loadImported, removeSong } from './library';
+import { flags, loadMods, multiplier } from './mods';
+import { ModsScreen } from './ModsScreen';
 import { OptionsScreen } from './OptionsScreen';
 import { RhythmGame } from './RhythmGame';
-import { bestScore } from './scores';
+import { bestScore, bestTags } from './scores';
 import { sfx } from './sfx';
 import { SongPreview } from './SongPreview';
 import { songs as builtIn } from './songs';
@@ -18,8 +20,8 @@ const NAME_WIDTH = 20;
 const LEADER = '.....';
 /** Longest title shown whole, leaving room for a few dots after it. */
 const TITLE_WIDTH = NAME_WIDTH - 4;
-/** Highlight color of the settings when no song is involved. */
-const OPTIONS_ACCENT = '201, 204, 211';
+/** Highlight color of the settings and mods, when no song is involved. */
+const PANEL_ACCENT = '201, 204, 211';
 /** Shortest time between songs stepped through with the mouse wheel. */
 const WHEEL_PAUSE_MS = 120;
 
@@ -47,7 +49,8 @@ export class LevelSelect {
   /** When the first song starts printing, as a `performance.now()` timestamp. */
   private printAt = 0;
   private readonly printSounds: number[] = [];
-  private settings: OptionsScreen | null = null;
+  /** The settings or the mods, while one of them has the screen. */
+  private panel: OptionsScreen | ModsScreen | null = null;
   /** The built-in songs, then the imported ones. */
   private songs: Chart[] = [...builtIn, ...imported()];
   private importing = false;
@@ -71,13 +74,19 @@ export class LevelSelect {
       <button class="game-button songs-back" type="button">[esc] exit</button>
       <button class="game-button songs-back songs-options" type="button">[o] options</button>
       <button class="game-button songs-back songs-import" type="button">[i] import</button>
+      <button class="game-button songs-back songs-modifiers" type="button">[m] mods</button>
+      <button class="songs-prompt" type="button" hidden></button>
       <input class="songs-file" type="file" accept=".osz,.zip" multiple hidden>
       <div class="songs-list"></div>
       <p class="songs-status" role="status"></p>
     `;
     container.append(this.root);
     this.root.querySelector('.songs-back')!.addEventListener('click', () => void this.close(), { signal });
-    this.root.querySelector('.songs-options')!.addEventListener('click', () => this.openOptions(), { signal });
+    this.root.querySelector('.songs-options')!.addEventListener('click', () => this.open(OptionsScreen), { signal });
+    for (const opener of this.root.querySelectorAll('.songs-modifiers, .songs-prompt')) {
+      opener.addEventListener('click', () => this.open(ModsScreen), { signal });
+    }
+    this.showMods();
     const input = this.root.querySelector<HTMLInputElement>('.songs-file')!;
     this.root.querySelector('.songs-import')!.addEventListener('click', () => input.click(), { signal });
     input.addEventListener(
@@ -205,22 +214,32 @@ export class LevelSelect {
     onClose();
   }
 
-  private openOptions(): void {
+  /** Hand the screen to the settings or the mods, and take it back when they close. */
+  private open(Screen: typeof OptionsScreen | typeof ModsScreen): void {
     const { container, lines } = this.options;
     sfx.play('confirm');
     this.remove();
     const keys = new AbortController();
-    this.settings = new OptionsScreen({
+    this.panel = new Screen({
       container,
       lines,
-      accent: OPTIONS_ACCENT,
+      accent: PANEL_ACCENT,
       onClose: () => {
         keys.abort();
-        this.settings = null;
+        this.panel = null;
         this.show();
       },
     });
-    window.addEventListener('keydown', (event) => this.settings?.key(event), { signal: keys.signal });
+    window.addEventListener('keydown', (event) => this.panel?.key(event), { signal: keys.signal });
+  }
+
+  /** Write the mods in use above the list, as flags on the command to play. */
+  private showMods(): void {
+    const prompt = this.root!.querySelector<HTMLElement>('.songs-prompt')!;
+    const mods = loadMods();
+    prompt.hidden = mods.size === 0;
+    const worth = mods.has('auto') ? 'not saved' : `x${multiplier(mods).toFixed(2)}`;
+    prompt.innerHTML = `$ play${flags(mods)} <span>${worth}</span>`;
   }
 
   /** Take the menu off the screen. */
@@ -249,6 +268,9 @@ export class LevelSelect {
     void lines.animateTo({ angle: 0, tilt: 0, spacing: gap, center, emphasis: 1 }, duration);
 
     this.first = Math.min(this.first, this.songs.length - rows);
+    // The command sits where a row above the first would
+    const above = height / 2 + (this.rowLines[0] - center - linesPerRow) * gap;
+    this.root!.querySelector<HTMLElement>('.songs-prompt')!.style.top = `${Math.max(above, 16)}px`;
     this.render(gap, center, height);
   }
 
@@ -320,6 +342,7 @@ export class LevelSelect {
         <span class="song-difficulty">${song.difficulty}</span>
         ${leader(song.difficulty, 6)}
         <span class="song-best" aria-label="Best score">${best ? best.toLocaleString('en-US') : '-----'}</span>
+        <span class="song-tags">${best ? escapeHtml(bestTags(song.id)) : ''}</span>
       </span>`;
     });
     const tints = rows.map((_, slot) => {
@@ -367,7 +390,12 @@ export class LevelSelect {
     if (event.code === 'KeyO') {
       // Stops the press from reaching the settings it opens
       event.stopImmediatePropagation();
-      if (!event.repeat) this.openOptions();
+      if (!event.repeat) this.open(OptionsScreen);
+      return;
+    }
+    if (event.code === 'KeyM') {
+      event.stopImmediatePropagation();
+      if (!event.repeat) this.open(ModsScreen);
       return;
     }
     if (event.code === 'KeyI') {

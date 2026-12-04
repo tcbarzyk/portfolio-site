@@ -27,7 +27,6 @@
 
 /* Everything around the field steps aside for the results */
 .game-exit,
-.game-auto,
 .game-sections,
 .game-progress,
 .game-score,
@@ -35,7 +34,7 @@
   transition: opacity 0.6s ease;
 }
 
-.game.cleared > :is(.game-exit, .game-auto, .game-sections, .game-progress, .game-score, .game-grade) {
+.game.cleared > :is(.game-exit, .game-sections, .game-progress, .game-score, .game-grade) {
   opacity: 0;
   pointer-events: none;
 }
@@ -46,7 +45,7 @@
 }
 
 /* While paused the pads are the menu */
-.game.paused > :is(.game-exit, .game-auto) {
+.game.paused > .game-exit {
   opacity: 0;
   pointer-events: none;
 }
@@ -287,6 +286,57 @@
   top: 6rem;
 }
 
+.songs-back.songs-modifiers {
+  top: 8.5rem;
+}
+
+/* The mods in use, written as a command above the list */
+.songs-prompt {
+  position: absolute;
+  left: var(--indent);
+  transform: translateY(-50%);
+  max-width: calc(100% - var(--indent) - 1rem);
+  padding: 0.2rem 2.4rem;
+  border: none;
+  background: #000;
+  color: #e4e6eb;
+  font-size: 1.2rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.songs-prompt span {
+  margin-left: 3ch;
+  color: rgba(201, 204, 211, 0.6);
+}
+
+.song-tags {
+  font-size: 0.8em;
+  opacity: 0.6;
+}
+
+.song-tags:empty {
+  display: none;
+}
+
+.mods .mods-worth {
+  display: inline-block;
+  min-width: 10ch;
+  margin-left: 2ch;
+  text-align: left;
+  opacity: 0.6;
+}
+
+.mods-total {
+  margin: 0.8rem 0;
+  padding-left: 2ch;
+}
+
+.mods-about {
+  min-height: 1.5em;
+  opacity: 0.6;
+}
+
 .songs-status {
   position: absolute;
   bottom: 1rem;
@@ -347,17 +397,6 @@
 
 .game-exit:hover {
   opacity: 0.9;
-}
-
-.game-auto {
-  position: absolute;
-  top: 3.25rem;
-  left: 1rem;
-}
-
-.game-auto[aria-pressed='true'] {
-  border-color: rgb(var(--accent));
-  background: rgba(var(--accent), 0.25);
 }
 
 /* The high points, marked along the top. Taller than the progress bar, so they show after it passes */
@@ -566,7 +605,6 @@
 .song-leader {
   opacity: 0.45;
 }
-
 
 /* Typed across its line from the left */
 @keyframes print {

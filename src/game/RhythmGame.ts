@@ -2,16 +2,17 @@ import type { LineRenderer } from '../lines/LineRenderer';
 import { AutoPlayer } from './AutoPlayer';
 import { beatToSeconds, notePower, tempoMap, type Chart, type Theme } from './chart';
 import { ComboNumeral } from './ComboNumeral';
-import { byPower, COLOR, EFFECTS, HOLD, KIAI, LANE_SHADING, MEASURE, NUMERALS, PAUSE, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
+import { byPower, COLOR, EFFECTS, HOLD, KIAI, LANE_SHADING, MEASURE, MODIFIERS, NUMERALS, PAUSE, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
 import { HIT_WINDOWS, Judge, type Grade, type TimedNote } from './judge';
+import { flags, loadMods, modded, multiplier, songRate, tags } from './mods';
 import { OptionsScreen } from './OptionsScreen';
 import { blend, subdued } from './palette';
 import { PauseOverlay } from './PauseOverlay';
 import { summarize, type Results } from './results';
-import { ResultsScreen } from './ResultsScreen';
+import { ResultsScreen, type ResultsOptions } from './ResultsScreen';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { ScoreCounter } from './ScoreCounter';
 import { ScoreStreaks } from './ScoreStreaks';
@@ -52,7 +53,6 @@ export class RhythmGame {
   private readonly player: SongPlayer;
   private readonly root: HTMLDivElement;
   private readonly hud: Record<'score' | 'progress' | 'grade' | 'message', HTMLElement>;
-  private readonly autoButton: HTMLButtonElement;
   private readonly exitButton: HTMLButtonElement;
   private readonly abort = new AbortController();
 
@@ -89,7 +89,7 @@ export class RhythmGame {
   private cleared = 0;
   private clearing = false;
   private results: ResultsScreen | null = null;
-  private pending: { results: Results; remark: 'new best' | 'auto, not saved' | null } | null = null;
+  private pending: { results: Results; remark: ResultsOptions['remark']; failed: boolean } | null = null;
   /** Changes whenever an outro is abandoned, so its remaining steps are dropped. */
   private outroRun = 0;
   /** True once the intro has finished and the field is in place. */
@@ -113,20 +113,22 @@ export class RhythmGame {
   private scoreAnchor: { x: number; y: number } | null = null;
   private readonly pads = LANE_CODES.map(() => new PadSpring());
   /** While true the game plays itself and ignores the player's lane input. */
-  private auto = false;
-  /** True if auto mode played any part of this run, so it can't set a best score. */
-  private assisted = false;
+  private readonly auto: boolean;
+  private readonly mods = loadMods();
+  /** The chart is the one the mods make of the song. */
+  private readonly options: RhythmGameOptions;
   private readonly autoPlayer = new AutoPlayer();
 
-  constructor(private readonly options: RhythmGameOptions) {
-    this.player = new SongPlayer(options.context);
-    const { theme, kiai } = options.chart;
+  constructor(options: RhythmGameOptions) {
+    this.options = { ...options, chart: modded(options.chart, this.mods) };
+    this.auto = this.mods.has('auto');
+    this.player = new SongPlayer(options.context, songRate(this.mods));
+    const { theme, kiai } = this.options.chart;
     this.calm = kiai?.length ? subdued(theme, KIAI.calm) : theme;
     this.root = document.createElement('div');
     this.root.className = 'game';
     this.root.innerHTML = `
       <button class="game-exit" type="button">[esc] back</button>
-      <button class="game-button game-auto" type="button" aria-pressed="false">Auto: off</button>
       <div class="game-sections" aria-hidden="true"></div>
       <div class="game-progress" data-hud="progress"></div>
       <div class="game-score">
@@ -149,7 +151,6 @@ export class RhythmGame {
     };
     this.scoreBox = this.root.querySelector<HTMLElement>('.game-score')!;
     this.score = new ScoreCounter(this.hud.score, this.root.querySelector<HTMLElement>('.score-body')!);
-    this.autoButton = this.root.querySelector<HTMLButtonElement>('.game-auto')!;
     this.exitButton = this.root.querySelector<HTMLButtonElement>('.game-exit')!;
   }
 
@@ -178,7 +179,6 @@ export class RhythmGame {
       },
       { signal },
     );
-    this.autoButton.addEventListener('click', () => this.toggleAuto(), { signal });
 
     this.applySettings();
     this.frameId = requestAnimationFrame(this.tick);
@@ -240,7 +240,7 @@ export class RhythmGame {
         return timed;
       })
       .sort((a, b) => a.time - b.time);
-    this.judge = new Judge(notes);
+    this.judge = new Judge(notes, multiplier(this.mods));
     this.highPoints = (chart.kiai ?? []).map(([from, to]) => [beatToSeconds(chart, from), beatToSeconds(chart, to)]);
     this.high = false;
     this.markHighPoints();
@@ -250,7 +250,6 @@ export class RhythmGame {
     this.combo.reset();
     this.streaks.clear();
     this.resetAuto();
-    this.assisted = this.auto;
     this.hud.progress.style.transform = 'scaleX(0)';
     this.options.lines.ripples.clear();
     this.playing = true;
@@ -369,7 +368,8 @@ export class RhythmGame {
     else if (action === 'songs') void this.exit();
   }
 
-  private finish(): void {
+  /** End the run, `failed` if a miss cut it short. */
+  private finish(failed = false): void {
     this.playing = false;
     this.player.stop();
     this.resetAuto();
@@ -378,12 +378,15 @@ export class RhythmGame {
     this.clearGrade();
     this.score.set(this.judge.score);
     this.score.surge(null, 1);
-    this.hud.progress.style.transform = 'scaleX(1)';
+    if (!failed) this.hud.progress.style.transform = 'scaleX(1)';
     this.hud.message.textContent = '';
 
     const results = summarize(this.judge);
-    const record = !this.assisted && saveScore(this.options.chart.id, results.score);
-    this.pending = { results, remark: this.assisted ? 'auto, not saved' : record ? 'new best' : null };
+    // A run cut short earns the lowest rank, however well it went until then
+    if (failed) results.rank = 'D';
+    const record = !failed && !this.auto && saveScore(this.options.chart.id, results.score, tags(this.mods));
+    const remark = failed ? 'failed, not saved' : this.auto ? 'auto, not saved' : record ? 'new best' : null;
+    this.pending = { results, remark, failed };
     this.phase = 'outro';
     void this.playOutro(++this.outroRun);
   }
@@ -430,6 +433,7 @@ export class RhythmGame {
     this.phase = 'results';
     this.results = new ResultsScreen(this.root, {
       id: chart.id,
+      flags: flags(this.mods),
       title: chart.title,
       ...this.pending!,
       onRetry: () => void this.retry(),
@@ -496,6 +500,7 @@ export class RhythmGame {
       this.showGrade('miss', 'released early');
     }
     this.updateStats();
+    if (note.hold!.state === 'dropped' && this.mods.has('suddenDeath')) this.finish(true);
   }
 
   /** Key releases are not delivered to a window without focus, so let go of everything. */
@@ -511,19 +516,6 @@ export class RhythmGame {
     for (const lane of [...this.held]) this.release(lane, now);
     this.pointers.clear();
   };
-
-  private toggleAuto(): void {
-    const enable = !this.auto;
-    // Let go of whatever is down, whoever pressed it, before handing over
-    this.auto = false;
-    this.releaseAll();
-    this.autoPlayer.clear();
-    this.auto = enable;
-    this.assisted ||= enable;
-    this.autoButton.textContent = `Auto: ${enable ? 'on' : 'off'}`;
-    this.autoButton.setAttribute('aria-pressed', String(enable));
-    this.autoButton.blur();
-  }
 
   /** Forget the auto player's presses between runs of the song. */
   private resetAuto(): void {
@@ -970,14 +962,15 @@ export class RhythmGame {
       if (dropped.length > 0) this.showGrade('miss', 'released early');
       for (const note of [...missed, ...dropped]) this.dimLane(note.lane);
       if (missed.length + dropped.length > 0) sfx.play('miss');
-      for (const note of completed) this.finishHold(note);
-      this.updateStats();
-      this.lightHolds();
-      const untilFirst = beatToSeconds(chart, chart.notes[0].beat) - time;
-      this.hud.message.textContent = untilFirst > 0 && this.countTo === null ? 'Press D F J K as each note reaches its target\nKeep holding while a note has a tail' : '';
-      const end = beatToSeconds(chart, chart.endBeat);
-      this.hud.progress.style.transform = `scaleX(${Math.min(Math.max(time / end, 0), 1)})`;
-      if (time >= end) this.finish();
+      if (this.mods.has('suddenDeath') && missed.length + dropped.length > 0) {
+        this.updateStats();
+        this.finish(true);
+      } else {
+        for (const note of completed) this.finishHold(note);
+        this.updateStats();
+        this.lightHolds();
+        this.followSong(time);
+      }
     }
 
     if (this.ready) {
@@ -996,6 +989,16 @@ export class RhythmGame {
     }
     this.frameId = requestAnimationFrame(this.tick);
   };
+
+  /** Keep the hint and progress bar up to date, and end the song when it's over. */
+  private followSong(time: number): void {
+    const { chart } = this.options;
+    const untilFirst = beatToSeconds(chart, chart.notes[0].beat) - time;
+    this.hud.message.textContent = untilFirst > 0 && this.countTo === null ? 'Press D F J K as each note reaches its target\nKeep holding while a note has a tail' : '';
+    const end = beatToSeconds(chart, chart.endBeat);
+    this.hud.progress.style.transform = `scaleX(${Math.min(Math.max(time / end, 0), 1)})`;
+    if (time >= end) this.finish();
+  }
 
   /** Beams rising from struck pads, drawn beneath the pads and notes. */
   private drawPillars(ctx: CanvasRenderingContext2D, height: number): void {
@@ -1119,6 +1122,11 @@ export class RhythmGame {
     ctx.font = `700 ${Math.round(17 * unit)}px 'IBM Plex Sans', sans-serif`;
 
     const alongAt = (noteTime: number) => hitAlong - (noteTime - time) * speed;
+    const hidden = this.mods.has('hidden');
+    const { from: fadeFrom, to: fadeTo } = MODIFIERS.hidden;
+    /** How much of a note not yet hit shows, with `remaining` seconds to go. */
+    const showing = (remaining: number) =>
+      hidden ? Math.min(Math.max((remaining / approach - fadeTo) / (fadeFrom - fadeTo), 0), 1) : 1;
     const bottomEdge = height / 2 + targetDepth;
 
     const onLane = (lane: number, along: number, side: number) => {
@@ -1159,7 +1167,16 @@ export class RhythmGame {
       // A held tail rings with its lane, so it needs more than four corners
       if (holding) traceRibbon({ ctx, at: onLane }, lane, far, Math.min(near, bottomEdge), tailWidth);
       else slab(footprint(lane, Math.min(near, bottomEdge), far, tailWidth));
-      ctx.fillStyle = `rgb(${this.options.chart.theme.background})`;
+      /** A paint for this tail, which fades along it if the note is still to be hidden. */
+      const paint = (rgb: string, alpha: number): string | CanvasGradient => {
+        if (!hidden || note.grade !== null) return `rgba(${rgb}, ${alpha})`;
+        const row = (share: number) => onLane(lane, alongAt(time + approach * share), 0).y;
+        const gradient = ctx.createLinearGradient(0, row(fadeFrom), 0, row(fadeTo));
+        gradient.addColorStop(0, `rgba(${rgb}, ${alpha})`);
+        gradient.addColorStop(1, `rgba(${rgb}, 0)`);
+        return gradient;
+      };
+      ctx.fillStyle = paint(this.options.chart.theme.background, 1);
       ctx.fill();
       const lost = note.grade === 'miss' || hold.state === 'dropped';
       // How much of the extra a hold not yet hit takes, to be read against the lit lanes
@@ -1167,11 +1184,11 @@ export class RhythmGame {
       const { comingTail } = KIAI;
       const color = blend(this.laneColor(lane), '255, 255, 255', comingTail.whiten * coming);
       const solidity = (holding ? 0.55 : 0.3) + KIAI.note.tail * this.surge + comingTail.fill * coming;
-      ctx.fillStyle = lost ? 'rgba(255, 107, 107, 0.2)' : `rgba(${color}, ${solidity})`;
+      ctx.fillStyle = lost ? 'rgba(255, 107, 107, 0.2)' : paint(color, solidity);
       ctx.fill();
       if (coming > 0) {
         ctx.lineWidth = comingTail.width * unit;
-        ctx.strokeStyle = `rgba(${color}, ${comingTail.edge * coming})`;
+        ctx.strokeStyle = paint(color, comingTail.edge * coming);
         ctx.stroke();
       }
     }
@@ -1245,6 +1262,7 @@ export class RhythmGame {
       if (holding && (paused || time < (note.hold!.resume?.at ?? time))) continue;
       const along = holding ? hitAlong : alongAt(note.time);
       if (along > bottomEdge) continue;
+      ctx.globalAlpha = noteAlpha * (note.grade === null ? showing(note.time - time) : 1);
       const corners = bar(note.lane, along, noteWidth, noteDepth);
       if (note.grade === 'miss') {
         slab(corners);

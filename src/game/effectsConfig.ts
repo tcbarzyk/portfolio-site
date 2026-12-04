@@ -278,6 +278,17 @@ export const SFX = {
 
 export type HitSound = keyof typeof SFX.hits;
 
+/** Play modifiers. */
+export const MODIFIERS = {
+  /** How fast the song plays. */
+  rate: { half: 0.75, double: 1.5 },
+  /**
+   * Hidden: a note starts to fade with `from` of its journey left, as a share, and
+   * is gone with `to` left.
+   */
+  hidden: { from: 0.58, to: 0.32 },
+};
+
 /** Marking where each measure begins. */
 export const MEASURE = {
   /** The line that travels down the field: its color, strength and thickness in pixels. */

@@ -12,7 +12,14 @@ export class SongPlayer {
   private startAt = 0;
   private level = 1;
 
-  constructor(private readonly context: AudioContext) {}
+  /**
+   * `rate` is how fast the song plays. Positions are always in seconds as they
+   * pass, so at double speed a song is half as long.
+   */
+  constructor(
+    private readonly context: AudioContext,
+    private readonly rate = 1,
+  ) {}
 
   /** 0 to 1. */
   set volume(level: number) {
@@ -36,6 +43,7 @@ export class SongPlayer {
     this.gain.gain.value = this.level;
     this.source = this.context.createBufferSource();
     this.source.buffer = buffer;
+    this.source.playbackRate.value = this.rate;
     this.source.connect(this.gain);
     const offset = Math.max(from, 0);
     const when = this.context.currentTime + (from < 0 ? -from : RESUME_DELAY_SECONDS);
@@ -44,7 +52,7 @@ export class SongPlayer {
       this.gain.gain.linearRampToValueAtTime(this.level, when + RESUME_FADE_SECONDS);
     }
     this.startAt = when - offset;
-    this.source.start(when, offset);
+    this.source.start(when, offset * this.rate);
   }
 
   stop(): void {
