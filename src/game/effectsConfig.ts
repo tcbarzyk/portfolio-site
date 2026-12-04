@@ -139,9 +139,17 @@ export const MENU = {
   /** Smallest distance between lines, and how many lines apart the songs sit. */
   spacing: 22,
   linesPerRow: 3,
-  maxRows: 7,
-  /** Height kept clear of rows for the heading and hint. */
-  margin: 220,
+  maxRows: 9,
+  /** Height kept clear of rows for the headings above them and the hint below. */
+  margin: 300,
+  /** Seconds for scrolling to close most of the way to where it is headed. */
+  scrollEase: 0.07,
+  /** Pixels the wheel travels to scroll one row. */
+  wheelRow: 70,
+  /** Milliseconds the wheel rests before the list settles on whole rows. */
+  settle: 160,
+  /** The color a song line fades to as its row leaves the list, matching the lines between. */
+  spent: '55, 57, 62',
   enterSeconds: 0.6,
   /** Brightness of a song's line; the lines between stay faint. */
   lineShading: [0.3],

@@ -279,15 +279,15 @@
 }
 
 .songs-back.songs-options {
-  top: 3.5rem;
+  top: 3rem;
 }
 
 .songs-back.songs-import {
-  top: 6rem;
+  top: 5rem;
 }
 
 .songs-back.songs-modifiers {
-  top: 8.5rem;
+  top: 7rem;
 }
 
 /* The mods in use, written as a command above the list */
@@ -303,6 +303,71 @@
   font-size: 1.2rem;
   text-align: left;
   cursor: pointer;
+}
+
+.songs-back.songs-search {
+  top: 9rem;
+}
+
+/* The heading kept in view while its section scrolls by */
+.songs-pinned {
+  position: absolute;
+  left: var(--indent);
+  transform: translateY(-50%);
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: #8b909c;
+  cursor: pointer;
+}
+
+.songs-pinned[hidden],
+.songs-scroll[hidden],
+.song[hidden] {
+  display: none;
+}
+
+.songs-scroll {
+  position: absolute;
+  right: 1rem;
+  width: 1rem;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.songs-scroll::before,
+.songs-thumb {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.songs-scroll::before {
+  content: '';
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(201, 204, 211, 0.18);
+}
+
+.songs-thumb {
+  width: 5px;
+  background: rgba(201, 204, 211, 0.55);
+}
+
+.songs-caret {
+  display: inline-block;
+  width: 1ch;
+  height: 1em;
+  vertical-align: -0.15em;
+  background: currentColor;
+  animation: caret 1s steps(1) infinite;
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
 }
 
 .songs-prompt span {
@@ -545,11 +610,20 @@
 }
 
 .songs {
-  /* Where the song text starts, from the left edge */
-  --indent: 12%;
+  /* Where the song text starts, from the left edge: clear of the buttons */
+  --indent: max(12%, 10rem);
+}
+
+@media (max-width: 640px) {
+  .songs {
+    --indent: 12%;
+  }
 }
 
 .songs-back {
+  /* Above the rows, which span the screen */
+  z-index: 1;
+  padding-block: 0.25rem;
   border: none;
   font-size: 1.2rem;
   background: #000000;
@@ -598,8 +672,61 @@
 .song-name {
   display: flex;
   gap: 1ch;
-  width: 20ch;
+  width: 30ch;
+  margin-left: 3ch;
+}
+
+/* In a narrower box a long name is cut off and the dots give way */
+.song-name > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.song-name > .song-branch {
+  flex: none;
+}
+
+/* The dots take only what the name leaves */
+.song-name > .song-leader {
+  flex: 1 1 0;
+  text-overflow: clip;
+}
+
+@media (max-width: 1000px) {
+  .song-name {
+    width: 22ch;
+  }
+}
+
+/* The mapper's names for difficulties are shown as written */
+.song-version {
+  white-space: pre;
+}
+
+.song-branch {
+  white-space: pre;
+  margin-right: -1ch;
+  opacity: 0.45;
+}
+
+.song-gap {
+  overflow: hidden;
+}
+
+.song-heading {
   margin-left: 1ch;
+  color: #e4e6eb;
+}
+
+.song-hint {
+  margin-left: 3ch;
+  opacity: 0.6;
+}
+
+.selected .song-version,
+.selected .song-heading {
+  color: rgba(var(--accent), 0.85);
 }
 
 .song-leader {
@@ -642,33 +769,20 @@
   min-width: 6ch;
 }
 
-/* Arrows marking songs scrolled out of view */
-.song.more-above::before,
-.song.more-below::after {
-  position: absolute;
-  left: calc(var(--indent) + 1.5ch);
-  font-size: 0.7rem;
-}
-
-.song.more-above::before {
-  content: '▲';
-  top: -0.5rem;
-}
-
-.song.more-below::after {
-  content: '▼';
-  bottom: -0.5rem;
-}
-
 /* Too narrow for the dots: plain gaps between the details instead */
-@media (max-width: 800px) {
+@media (max-width: 880px) {
+  .song-cell {
+    min-width: var(--width);
+  }
+
   .song-leader {
     display: none;
   }
 
   /* Wide enough for the longest rating, so the best scores line up without dots */
-  .song-difficulty {
-    width: 6ch;
+  .song-gap {
+    display: inline-block;
+    visibility: hidden;
   }
 
   .song-name {

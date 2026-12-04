@@ -71,6 +71,8 @@ export function toSong(
     id,
     title: map.title,
     detail: [map.artist, map.version].filter(Boolean).join(' / '),
+    artist: map.artist,
+    version: map.version,
     mapper: map.mapper,
     preview: map.preview !== null && map.preview < duration ? map.preview : duration * PREVIEW_AT,
     kiai: map.kiai,

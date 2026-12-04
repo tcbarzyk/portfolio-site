@@ -39,6 +39,9 @@ export interface Chart {
   notes: Note[];
   /** More to tell apart songs of one name, such as the artist. */
   detail?: string;
+  artist?: string;
+  /** The mapper's name for this difficulty. */
+  version?: string;
   /** Who made the map, if someone else did. */
   mapper?: string;
   /** Seconds into the audio where the snippet heard in the song list starts. */

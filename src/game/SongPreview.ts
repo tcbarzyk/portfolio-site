@@ -12,13 +12,16 @@ interface Playing {
 export class SongPreview {
   private current: Playing | null = null;
 
-  /** Preview this song, or nothing if it names no moment to preview. */
-  play(chart: Chart | undefined): void {
-    if (chart && this.current?.id === chart.id) return;
+  /**
+   * Preview this song, or nothing if it names no moment to preview. One already
+   * sounding under the same `id` carries on.
+   */
+  play(chart: Chart | undefined, id = chart?.id ?? ''): void {
+    if (chart && this.current?.id === id) return;
     this.stop();
     const volume = (loadSettings().volume / VOLUME_STEPS) * PREVIEW.level;
     if (!chart || chart.preview === undefined || volume === 0) return;
-    this.current = { id: chart.id, stop: start(chart, chart.preview, volume) };
+    this.current = { id, stop: start(chart, chart.preview, volume) };
   }
 
   stop(): void {

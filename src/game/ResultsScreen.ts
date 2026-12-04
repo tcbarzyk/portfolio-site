@@ -91,14 +91,14 @@ export class ResultsScreen {
         </div>
       </div>
       <div class="results-actions results-line pending">
-        <button type="button" data-action="retry">[r] retry</button>
         <button type="button" data-action="songs">[esc] songs</button>
+        <button type="button" data-action="retry">[r] retry</button>
       </div>
     `;
     container.append(this.root);
 
     this.actions = [...this.root.querySelectorAll<HTMLButtonElement>('button')];
-    const [retry, songs] = this.actions;
+    const [songs, retry] = this.actions;
     retry.addEventListener('click', () => this.choose('retry'));
     songs.addEventListener('click', () => this.choose('songs'));
     for (const button of this.actions) {
@@ -140,7 +140,8 @@ export class ResultsScreen {
       delay: line * 2,
       run: () => {
         reveal(actions)();
-        this.actions[0].focus({ preventScroll: true });
+        // Retry stays the one Enter picks
+        this.actions[1].focus({ preventScroll: true });
         if (this.options.results.rank === 'S') sfx.play('fanfare');
       },
     });
