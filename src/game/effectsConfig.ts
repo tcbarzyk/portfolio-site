@@ -183,6 +183,87 @@ export const PAUSE = {
   count: { size: 220, alpha: 0.75 },
 };
 
+/** A soft note with a little of its octave on top, like a mallet on wood. */
+function mallet(frequency: number, gain: number, length: number, at = 0) {
+  return [
+    { wave: 'sine' as const, frequency, at, length, gain },
+    { wave: 'sine' as const, frequency: frequency * 2, at, length: length * 0.45, gain: gain * 0.25 },
+  ];
+}
+
+/** A rounded blip for the menus, with a slightly firmer edge than the sounds in a song. */
+function blip(frequency: number, gain: number, length: number, at = 0) {
+  return [{ wave: 'triangle' as const, frequency, at, length, gain }];
+}
+
+/**
+ * Sound effects, all soft tones and filtered hiss. Pitches are in Hz (the cutoff
+ * for hiss), lengths and delays in seconds.
+ */
+export const SFX = {
+  /** Loudness of everything at full effects volume. */
+  master: 0.7,
+  /** Everything above this is rolled off, to keep the edges soft. */
+  softness: 6000,
+  /**
+   * The choices of hit sound, the same in every lane. Each lists its body first:
+   * a good hit plays only that, quieter, so it comes out duller than a perfect.
+   */
+  hits: {
+    wood: [
+      { wave: 'sine' as const, frequency: 420, length: 0.09, gain: 0.24 },
+      { wave: 'sine' as const, frequency: 1130, length: 0.035, gain: 0.07 },
+      { wave: 'noise' as const, frequency: 1400, length: 0.012, gain: 0.14 },
+    ],
+    felt: [
+      { wave: 'noise' as const, frequency: 750, length: 0.045, gain: 0.55 },
+      { wave: 'sine' as const, frequency: 170, length: 0.05, gain: 0.12 },
+    ],
+    glass: [
+      { wave: 'sine' as const, frequency: 1760, length: 0.2, gain: 0.08 },
+      { wave: 'sine' as const, frequency: 2637, length: 0.09, gain: 0.03 },
+    ],
+    off: [],
+  },
+  /** Loudness of a good hit, and of the tap ending a hold, next to a perfect one. */
+  goodLevel: 0.6,
+  holdEndLevel: 0.5,
+  sounds: {
+    miss: [{ wave: 'sine' as const, frequency: 110, attack: 0.01, length: 0.16, gain: 0.2 }],
+    /** Losing a long streak. */
+    break: [
+      { wave: 'sine' as const, frequency: 80, attack: 0.015, length: 0.4, gain: 0.26 },
+      { wave: 'noise' as const, frequency: 300, attack: 0.02, length: 0.25, gain: 0.2 },
+    ],
+    /** A deep drop under a wide, low chord and a swell of air, all landing together. */
+    milestone: [
+      { wave: 'sine' as const, frequency: 130, to: 45, length: 0.55, gain: 0.42 },
+      { wave: 'noise' as const, frequency: 2200, attack: 0.09, length: 0.6, gain: 0.16 },
+      { wave: 'triangle' as const, frequency: 130.81, attack: 0.012, length: 0.9, gain: 0.1 },
+      { wave: 'triangle' as const, frequency: 196, attack: 0.012, length: 0.9, gain: 0.08 },
+      ...mallet(523.25, 0.05, 0.8),
+    ],
+    /** An S rank. */
+    fanfare: [
+      ...mallet(523.25, 0.09, 0.6),
+      ...mallet(659.25, 0.08, 0.6, 0.11),
+      ...mallet(783.99, 0.08, 0.6, 0.22),
+      ...mallet(1046.5, 0.09, 1.1, 0.33),
+    ],
+    pause: [...mallet(523.25, 0.07, 0.25), ...mallet(392, 0.07, 0.45, 0.09)],
+    count: mallet(783.99, 0.08, 0.22),
+    /** Moving between choices. */
+    move: blip(587.33, 0.04, 0.05),
+    confirm: [...blip(587.33, 0.055, 0.07), ...blip(880, 0.055, 0.12, 0.055)],
+    back: [...blip(587.33, 0.045, 0.07), ...blip(392, 0.045, 0.12, 0.055)],
+    /** A character typed, and a line printed. */
+    type: [{ wave: 'noise' as const, frequency: 1800, length: 0.012, gain: 0.07 }],
+    print: blip(1174.66, 0.016, 0.025),
+  },
+};
+
+export type HitSound = keyof typeof SFX.hits;
+
 /** The settings screen. */
 export const OPTIONS = {
   /** Seconds for the lines to gather beside it. */

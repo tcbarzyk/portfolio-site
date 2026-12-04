@@ -16,6 +16,7 @@ import { ScoreCounter } from './ScoreCounter';
 import { ScoreStreaks } from './ScoreStreaks';
 import { saveScore } from './scores';
 import { loadSettings, VOLUME_STEPS } from './settings';
+import { sfx } from './sfx';
 import { SongPlayer } from './SongPlayer';
 import { enterField, fieldLayout, gutter, HIT_ANCHOR, leaveField, reopenField, type Field } from './transitions';
 import './game.css';
@@ -23,7 +24,7 @@ import './game.css';
 const LANE_CODES = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
 const LANE_LABELS = ['D', 'F', 'J', 'K'];
 /** What each pad does while paused. */
-const PAUSE_ACTIONS = ['resume', 'retry', 'options', 'songs'] as const;
+const PAUSE_ACTIONS = ['songs', 'options', 'retry', 'resume'] as const;
 const OVERLAY_FADE_SECONDS = 0.35;
 
 /** Perfect hits take a pale version of the song's color instead. */
@@ -31,6 +32,8 @@ const GRADE_COLORS: Record<Exclude<Grade, 'perfect'>, string> = {
   good: '#a5aab6',
   miss: '#ff6b6b',
 };
+/** Shortest streak whose loss is worth its own sound. */
+const SFX_BREAK_FROM = 10;
 /** How far toward white the song's color is taken for a perfect hit. */
 const PERFECT_TINT = 0.5;
 
@@ -61,6 +64,8 @@ export class RhythmGame {
   private readonly pause = new PauseOverlay();
   /** Song position where the last pause stopped. */
   private pausedAt = 0;
+  /** The last number of the count back in that was sounded. */
+  private counted = 0;
   /** Beat the count back in lands on, in song seconds, while it is running. */
   private countTo: number | null = null;
   /** Lanes whose keys are physically down, whatever the game makes of them. */
@@ -229,6 +234,7 @@ export class RhythmGame {
     this.playing = true;
     this.phase = 'play';
     this.countTo = null;
+    this.counted = 0;
     this.pausedAt = 0;
     this.pause.reset();
     this.root.classList.remove('paused');
@@ -251,6 +257,7 @@ export class RhythmGame {
     this.countTo = null;
     this.phase = 'paused';
     this.player.stop();
+    sfx.play('pause');
     this.judge.suspend(this.pausedAt);
     if (!this.auto) this.held.clear();
     this.pointers.clear();
@@ -320,6 +327,7 @@ export class RhythmGame {
   }
 
   private choose(action: (typeof PAUSE_ACTIONS)[number]): void {
+    sfx.play(action === 'songs' ? 'back' : 'confirm');
     if (action === 'resume') this.resumeGame();
     else if (action === 'retry') this.begin();
     else if (action === 'options') this.openOptions();
@@ -433,6 +441,7 @@ export class RhythmGame {
     const hit = this.judge.press(lane, time);
     if (!hit) return;
     this.react(hit.note, hit.grade, this.judge.score - before);
+    sfx.play(hit.grade);
     const timing = hit.grade === 'perfect' ? '' : hit.error < 0 ? ' · early' : ' · late';
     this.showGrade(hit.grade, hit.grade + timing);
     this.updateStats();
@@ -448,6 +457,7 @@ export class RhythmGame {
       this.finishHold(note);
     } else {
       this.dimLane(lane);
+      sfx.play('miss');
       this.showGrade('miss', 'released early');
     }
     this.updateStats();
@@ -508,6 +518,7 @@ export class RhythmGame {
   /** A completed hold pays off with a full-strength hit. */
   private finishHold(note: TimedNote): void {
     this.react({ ...note, power: HOLD.finishPower }, 'perfect');
+    sfx.play('holdEnd');
   }
 
   /** A pulse has run down a held tail into its pad: flash the lane and bounce the pad. */
@@ -586,12 +597,14 @@ export class RhythmGame {
   }
 
   private updateStats(): void {
+    if (this.judge.combo === 0 && this.combo.value >= SFX_BREAK_FROM) sfx.play('break');
     this.score.set(this.judge.score - this.streaks.pending);
     if (this.combo.set(this.judge.combo)) this.celebrate();
   }
 
   /** Send a ripple across the whole field from the middle. */
   private celebrate(): void {
+    sfx.play('milestone');
     const { lines, chart } = this.options;
     const { alpha, width, duration, amplitude, delay, falloff } = TEXT.milestoneRipple;
     lines.ripples.add({
@@ -765,6 +778,11 @@ export class RhythmGame {
     const paused = this.playing && this.phase !== 'play';
     const time = !this.playing ? 0 : paused ? this.pausedAt : this.songTime(performance.now());
     if (this.countTo !== null && time >= this.countTo) this.countTo = null;
+    if (this.countTo !== null && !paused) {
+      const count = Math.ceil((this.countTo - time) / (60 / this.options.chart.bpm));
+      if (count !== this.counted && count >= 1 && count <= PAUSE.countFrom) sfx.play('count');
+      this.counted = count;
+    }
     if (this.playing && !paused) {
       if (this.auto) {
         this.autoPlayer.update(
@@ -779,6 +797,7 @@ export class RhythmGame {
       if (missed.length > 0) this.showGrade('miss', 'miss');
       if (dropped.length > 0) this.showGrade('miss', 'released early');
       for (const note of [...missed, ...dropped]) this.dimLane(note.lane);
+      if (missed.length + dropped.length > 0) sfx.play('miss');
       for (const note of completed) this.finishHold(note);
       this.updateStats();
       this.lightHolds();

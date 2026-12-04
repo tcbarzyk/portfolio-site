@@ -4,6 +4,7 @@ import { MENU } from './effectsConfig';
 import { OptionsScreen } from './OptionsScreen';
 import { RhythmGame } from './RhythmGame';
 import { bestScore } from './scores';
+import { sfx } from './sfx';
 import { songs } from './songs';
 import './game.css';
 
@@ -39,6 +40,7 @@ export class LevelSelect {
   private wheeledAt = 0;
   /** When the first song starts printing, as a `performance.now()` timestamp. */
   private printAt = 0;
+  private readonly printSounds: number[] = [];
   private settings: OptionsScreen | null = null;
 
   constructor(private readonly options: LevelSelectOptions) {}
@@ -73,6 +75,10 @@ export class LevelSelect {
     this.printAt = performance.now() + MENU.enterSeconds * 1000;
     this.layout(MENU.enterSeconds);
     this.select(-1, true);
+    this.rowLines.forEach((_, slot) => {
+      const delay = MENU.enterSeconds * 1000 + slot * MENU.print.stagger;
+      this.printSounds.push(window.setTimeout(() => sfx.play('print'), delay));
+    });
     // Fades in once the stylesheet has seen it hidden
     requestAnimationFrame(() => requestAnimationFrame(() => this.root?.classList.add('ready')));
   }
@@ -80,6 +86,7 @@ export class LevelSelect {
   /** Return to the title screen. */
   async close(): Promise<void> {
     const { container, lines, onClose } = this.options;
+    sfx.play('back');
     this.remove();
     const rest = lines.restPose();
     container.classList.remove('playing');
@@ -90,6 +97,7 @@ export class LevelSelect {
 
   private openOptions(): void {
     const { container, lines } = this.options;
+    sfx.play('confirm');
     this.remove();
     const keys = new AbortController();
     this.settings = new OptionsScreen({
@@ -106,6 +114,7 @@ export class LevelSelect {
   }
 
   private remove(): void {
+    for (const timer of this.printSounds.splice(0)) window.clearTimeout(timer);
     this.listeners.abort();
     this.root?.remove();
     this.root = null;
@@ -211,6 +220,7 @@ export class LevelSelect {
   private select(index: number, force = false): void {
     if (!this.root || (index === this.selected && !force)) return;
     const { container, lines } = this.options;
+    if (index >= 0 && index !== this.selected) sfx.play('move');
     this.selected = index;
     const rows = this.rowLines.length;
     if (index >= 0) this.first = Math.min(Math.max(this.first, index - rows + 1), index);
@@ -260,6 +270,7 @@ export class LevelSelect {
   private async play(chart: Chart): Promise<void> {
     const { container, lines } = this.options;
     const context = new AudioContext();
+    sfx.play('confirm');
     this.remove();
     try {
       await new RhythmGame({ container, lines, context, chart, onExit: () => this.show() }).start();

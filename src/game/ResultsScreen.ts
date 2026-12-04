@@ -1,6 +1,7 @@
 import { RESULTS } from './effectsConfig';
 import { HIT_WINDOWS } from './judge';
 import { timingHistogram, type Rank, type Results } from './results';
+import { sfx, type Sound } from './sfx';
 
 /** Rank letters as pixel art, one string per row. */
 const LETTERS: Record<Rank, string[]> = {
@@ -28,7 +29,7 @@ export interface ResultsOptions {
 export class ResultsScreen {
   private readonly root = document.createElement('div');
   /** Steps still waiting to be printed, each with the delay before it. */
-  private queue: { delay: number; run: () => void }[] = [];
+  private queue: { delay: number; run: () => void; sound?: Sound }[] = [];
   private timer: number | undefined;
   private readonly actions: HTMLButtonElement[];
 
@@ -93,8 +94,8 @@ export class ResultsScreen {
 
     this.actions = [...this.root.querySelectorAll<HTMLButtonElement>('button')];
     const [retry, songs] = this.actions;
-    retry.addEventListener('click', () => options.onRetry());
-    songs.addEventListener('click', () => options.onSongs());
+    retry.addEventListener('click', () => this.choose('retry'));
+    songs.addEventListener('click', () => this.choose('songs'));
     for (const button of this.actions) {
       button.addEventListener('pointerenter', () => button.focus({ preventScroll: true }));
     }
@@ -110,27 +111,32 @@ export class ResultsScreen {
     const { typing, line, pixel } = RESULTS.delay;
     const command = this.root.querySelector<HTMLElement>('.results-command span')!;
     const text = `$ results ${this.options.id}`;
-    this.queue = [...text].map((_, i) => ({ delay: typing, run: () => (command.textContent = text.slice(0, i + 1)) }));
+    this.queue = [...text].map((_, i) => ({
+      delay: typing,
+      run: () => (command.textContent = text.slice(0, i + 1)),
+      sound: 'type',
+    }));
 
     const lines = [...this.root.querySelectorAll<HTMLElement>('.results-line')];
     const reveal = (element: HTMLElement) => () => element.classList.remove('pending');
     const [heading, ...rest] = lines;
     const actions = rest.pop()!;
-    this.queue.push({ delay: line * 2, run: reveal(heading) });
+    this.queue.push({ delay: line * 2, run: reveal(heading), sound: 'print' });
 
     // The letter draws a pixel at a time, with a figure arriving every few pixels
     const ink = [...this.root.querySelectorAll<HTMLElement>('.results-rank .ink')];
     const every = Math.max(Math.floor(ink.length / rest.length), 1);
     ink.forEach((cell, i) => {
       this.queue.push({ delay: pixel, run: () => cell.classList.add('drawn') });
-      if (i % every === every - 1 && rest.length) this.queue.push({ delay: 0, run: reveal(rest.shift()!) });
+      if (i % every === every - 1 && rest.length) this.queue.push({ delay: 0, run: reveal(rest.shift()!), sound: 'print' });
     });
-    for (const element of rest) this.queue.push({ delay: line, run: reveal(element) });
+    for (const element of rest) this.queue.push({ delay: line, run: reveal(element), sound: 'print' });
     this.queue.push({
       delay: line * 2,
       run: () => {
         reveal(actions)();
         this.actions[0].focus({ preventScroll: true });
+        if (this.options.results.rank === 'S') sfx.play('fanfare');
       },
     });
     this.next();
@@ -150,12 +156,19 @@ export class ResultsScreen {
       this.skip();
       return;
     }
-    if (event.code === 'KeyR') return this.options.onRetry();
+    if (event.code === 'KeyR') return this.choose('retry');
     if (!event.code.startsWith('Arrow')) return;
     event.preventDefault();
     const current = this.actions.indexOf(document.activeElement as HTMLButtonElement);
     const step = event.code === 'ArrowLeft' || event.code === 'ArrowUp' ? -1 : 1;
     this.actions[(Math.max(current, 0) + step + this.actions.length) % this.actions.length].focus();
+    sfx.play('move');
+  }
+
+  private choose(action: 'retry' | 'songs'): void {
+    sfx.play(action === 'retry' ? 'confirm' : 'back');
+    if (action === 'retry') this.options.onRetry();
+    else this.options.onSongs();
   }
 
   remove(): void {
@@ -170,6 +183,7 @@ export class ResultsScreen {
     this.timer = window.setTimeout(() => {
       this.queue.shift();
       step.run();
+      if (step.sound) sfx.play(step.sound);
       this.next();
     }, step.delay);
   }

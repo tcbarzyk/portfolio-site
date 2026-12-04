@@ -2,7 +2,8 @@ import type { LineRenderer } from '../lines/LineRenderer';
 import { beatError, suggestedOffset } from './calibration';
 import { OPTIONS, VIEW } from './effectsConfig';
 import { HIT_ANCHOR, gutter } from './transitions';
-import { clampSetting, LIMITS, loadSettings, saveSetting, VOLUME_STEPS, type Settings } from './settings';
+import { clampSetting, HIT_SOUNDS, LIMITS, loadSettings, saveSetting, VOLUME_STEPS, type Settings } from './settings';
+import { sfx } from './sfx';
 import { SongPlayer } from './SongPlayer';
 
 type Row = keyof Settings | 'calibrate' | 'back';
@@ -10,7 +11,9 @@ type Row = keyof Settings | 'calibrate' | 'back';
 const ROWS: { id: Row; label: string }[] = [
   { id: 'offsetMs', label: 'offset' },
   { id: 'speed', label: 'note speed' },
-  { id: 'volume', label: 'volume' },
+  { id: 'volume', label: 'music' },
+  { id: 'sfxVolume', label: 'effects' },
+  { id: 'hitSound', label: 'hit sound' },
   { id: 'calibrate', label: 'calibrate offset' },
   { id: 'back', label: '[esc] back' },
 ];
@@ -22,6 +25,7 @@ function shown(settings: Settings, name: keyof Settings): string {
   const value = settings[name];
   if (name === 'offsetMs') return `${value > 0 ? '+' : ''}${value}ms`;
   if (name === 'speed') return `${value.toFixed(1)}x`;
+  if (name === 'hitSound') return HIT_SOUNDS[value];
   return `[${'|'.repeat(value)}${'.'.repeat(VOLUME_STEPS - value)}]`;
 }
 
@@ -82,12 +86,14 @@ export class OptionsScreen {
     const { typing, row } = OPTIONS.print;
     if (typed < COMMAND.length) {
       this.showCommand(typed + 1);
+      sfx.play('type');
       this.timer = window.setTimeout(() => this.print(typed + 1), typing);
       return;
     }
     if (this.printed === ROWS.length) return;
     this.printed++;
     this.render();
+    sfx.play('print');
     this.timer = window.setTimeout(() => this.print(typed), row);
   }
 
@@ -140,6 +146,7 @@ export class OptionsScreen {
   }
 
   private close(): void {
+    sfx.play('back');
     this.remove();
     this.options.onClose();
   }
@@ -154,6 +161,7 @@ export class OptionsScreen {
 
   private select(index: number): void {
     this.selected = (index + ROWS.length) % ROWS.length;
+    sfx.play('move');
     this.render();
   }
 
@@ -161,7 +169,11 @@ export class OptionsScreen {
     const { id } = ROWS[this.selected];
     if (id === 'calibrate' || id === 'back') return;
     this.set(id, this.settings[id] + direction * LIMITS[id].step);
-    if (id === 'volume') this.beep();
+    // Each volume is heard at its new level
+    if (id === 'volume') return this.beep();
+    if (id === 'sfxVolume') sfx.volume = this.settings.sfxVolume / VOLUME_STEPS;
+    if (id === 'hitSound') sfx.hit = HIT_SOUNDS[this.settings.hitSound];
+    sfx.play(id === 'sfxVolume' || id === 'hitSound' ? 'perfect' : 'move');
   }
 
   private set(name: keyof Settings, value: number): void {
@@ -173,7 +185,10 @@ export class OptionsScreen {
   private activate(): void {
     const { id } = ROWS[this.selected];
     if (id === 'back') this.close();
-    else if (id === 'calibrate') void this.startCalibration();
+    else if (id === 'calibrate') {
+      sfx.play('confirm');
+      void this.startCalibration();
+    }
   }
 
   private render(): void {
@@ -304,6 +319,7 @@ export class OptionsScreen {
     this.endCalibration();
     this.root.classList.remove('calibrating');
     this.root.querySelector<HTMLElement>('.config-calibration')!.hidden = true;
+    sfx.play(accept && result != null ? 'confirm' : 'back');
     if (accept && result != null) this.set('offsetMs', result);
   }
 
