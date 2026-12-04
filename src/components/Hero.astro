@@ -86,30 +86,22 @@
   playButton.addEventListener('click', async () => {
     if (isPanelOpen || playButton.disabled) return;
     playButton.disabled = true;
-    // Browsers only allow audio that is started directly from a click
-    const context = new AudioContext();
     try {
       // Loaded on demand so visitors who don't play never download the game
-      const [{ RhythmGame }, { prototypeChart }] = await Promise.all([
-        import('../game/RhythmGame'),
-        import('../game/chart'),
-      ]);
+      const { LevelSelect } = await import('../game/LevelSelect');
       heroContent.classList.add('hidden');
       heroContent.inert = true;
-      await new RhythmGame({
+      new LevelSelect({
         container: heroContainer,
         lines,
-        context,
-        chart: prototypeChart,
-        onExit: () => {
+        onClose: () => {
           heroContent.classList.remove('hidden');
           heroContent.inert = false;
           playButton.disabled = false;
         },
-      }).start();
+      }).show();
     } catch (error) {
       console.error(error);
-      void context.close();
       playButton.disabled = false;
     }
   });

@@ -3,7 +3,7 @@
 }
 
 .hero-container.playing {
-  background-color: var(--field-background, #0b0c10);
+  background-color: var(--field-background, #000000);
 }
 
 .game {
@@ -167,4 +167,132 @@
   font-size: 0.8rem;
   opacity: 0.5;
   white-space: pre;
+}
+
+.songs {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  color: #f2f2f2;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.songs.ready {
+  opacity: 1;
+}
+
+/* The site sets its font on every element, so each one is overridden here */
+.songs,
+.songs * {
+  font-family: 'VT323', ui-monospace, Consolas, monospace;
+}
+
+.songs {
+  /* Where the song text starts, from the left edge */
+  --indent: 12%;
+}
+
+.songs-back {
+  border: none;
+  font-size: 1.2rem;
+  background: #000000;
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+}
+
+/* One grey line per song. The button spans the screen; only its label hides the line */
+.song {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  padding: 0 0 0 var(--indent);
+  background: transparent;
+  border: none;
+  color: #8b909c;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.song:focus {
+  outline: none;
+}
+
+.song.selected {
+  color: #c9ccd3;
+}
+
+.song-label {
+  display: grid;
+  grid-template-columns: 1ch 13ch 7ch 7ch 6ch;
+  align-items: center;
+  gap: 2ch;
+  padding: 0 1.5ch;
+  line-height: 2rem;
+  font-size: 1.35rem;
+  white-space: nowrap;
+  background: var(--field-background, #000000);
+  transition: background-color 0.8s ease-in-out;
+}
+
+/* The prompt marking the highlighted song; its space is always kept */
+.song-label::before {
+  content: '>';
+  visibility: hidden;
+}
+
+.selected .song-label::before {
+  visibility: visible;
+  color: rgba(var(--accent), 0.7);
+}
+
+.song-title {
+  text-transform: lowercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.2s ease;
+}
+
+.selected .song-title {
+  color: rgba(var(--accent), 0.7);
+}
+
+.song-best {
+  text-align: right;
+}
+
+/* Arrows marking songs scrolled out of view */
+.song.more-above::before,
+.song.more-below::after {
+  position: absolute;
+  left: calc(var(--indent) + 1.5ch);
+  font-size: 0.7rem;
+}
+
+.song.more-above::before {
+  content: '▲';
+  top: -0.5rem;
+}
+
+.song.more-below::after {
+  content: '▼';
+  bottom: -0.5rem;
+}
+
+@media (max-width: 640px) {
+  .songs {
+    --indent: 4%;
+  }
+
+  .song-label {
+    gap: 1ch;
+    padding: 0 1ch;
+    font-size: 0.9rem;
+  }
 }

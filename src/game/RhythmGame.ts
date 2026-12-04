@@ -10,6 +10,7 @@ import { HIT_WINDOWS, Judge, type Grade, type TimedNote } from './judge';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { ScoreCounter } from './ScoreCounter';
 import { ScoreStreaks } from './ScoreStreaks';
+import { saveScore } from './scores';
 import { SongPlayer } from './SongPlayer';
 import { enterField, fieldLayout, HIT_ANCHOR, leaveField, type Field } from './transitions';
 import './game.css';
@@ -69,6 +70,8 @@ export class RhythmGame {
   private readonly pads = LANE_CODES.map(() => new PadSpring());
   /** While true the game plays itself and ignores the player's lane input. */
   private auto = false;
+  /** True if auto mode played any part of this run, so it can't set a best score. */
+  private assisted = false;
   private readonly autoPlayer = new AutoPlayer();
 
   constructor(private readonly options: RhythmGameOptions) {
@@ -76,7 +79,7 @@ export class RhythmGame {
     this.root = document.createElement('div');
     this.root.className = 'game';
     this.root.innerHTML = `
-      <button class="game-button game-exit" type="button">Exit (Esc)</button>
+      <button class="game-button game-exit" type="button">Songs (Esc)</button>
       <button class="game-button game-auto" type="button" aria-pressed="false">Auto: off</button>
       <div class="game-progress" data-hud="progress"></div>
       <div class="game-score">
@@ -145,7 +148,7 @@ export class RhythmGame {
   }
 
   async exit(): Promise<void> {
-    const { container, lines, context, onExit } = this.options;
+    const { lines, context, onExit } = this.options;
     if (this.abort.signal.aborted) return;
     this.abort.abort();
     cancelAnimationFrame(this.frameId);
@@ -155,7 +158,7 @@ export class RhythmGame {
     this.root.remove();
     lines.ripples.clear();
     lines.start();
-    await leaveField(lines, container);
+    await leaveField(lines);
     onExit();
   }
 
@@ -189,6 +192,7 @@ export class RhythmGame {
     this.combo.reset();
     this.streaks.clear();
     this.resetAuto();
+    this.assisted = this.auto;
     this.hud.progress.style.transform = 'scaleX(0)';
     this.options.lines.ripples.clear();
     this.playing = true;
@@ -213,7 +217,11 @@ export class RhythmGame {
     this.score.set(this.judge.score);
     this.score.surge(null, 1);
     this.hud.progress.style.transform = 'scaleX(1)';
+    const { score } = this.judge;
+    const record = !this.assisted && saveScore(this.options.chart.id, score);
+    const note = this.assisted ? ' · auto, not saved' : record ? ' · new best' : '';
     this.hud.message.textContent =
+      `Score ${score.toLocaleString('en-US')}${note}\n` +
       `Perfect ${counts.perfect} · Good ${counts.good} · Miss ${counts.miss}\n` +
       `Holds completed ${completed} of ${holds.length}\n` +
       `Best combo ${maxCombo}\n` +
@@ -274,6 +282,7 @@ export class RhythmGame {
     this.releaseAll();
     this.autoPlayer.clear();
     this.auto = enable;
+    this.assisted ||= enable;
     this.autoButton.textContent = `Auto: ${enable ? 'on' : 'off'}`;
     this.autoButton.setAttribute('aria-pressed', String(enable));
     this.autoButton.blur();
@@ -680,13 +689,6 @@ export class RhythmGame {
     const alongAt = (noteTime: number) => hitAlong - (noteTime - time) * speed;
     const bottomEdge = height / 2 + targetDepth;
 
-    // First, so everything on the field passes in front of it
-    this.combo.draw(ctx, this.size.width / 2, height * TEXT.combo.y, unit, this.options.chart.theme.accent, this.overlayAlpha, {
-      tilt: lines.tilt,
-      pivotY: height * (0.5 + HIT_ANCHOR),
-      height,
-    });
-
     const onLane = (lane: number, along: number, side: number) => {
       const point = lines.pointOnLine(lanes[lane], along);
       const shake = lines.ripples.shakeOffset(lanes[lane], along);
@@ -739,6 +741,13 @@ export class RhythmGame {
     for (const note of activeHolds) {
       this.holds.drawField(holdView, note, this.laneColor(note.lane), this.pulseInterval());
     }
+
+    // Over the tails, which are solid and would hide it, but under pads and notes
+    this.combo.draw(ctx, this.size.width / 2, height * TEXT.combo.y, unit, this.options.chart.theme.accent, this.overlayAlpha, {
+      tilt: lines.tilt,
+      pivotY: height * (0.5 + HIT_ANCHOR),
+      height,
+    });
 
     lanes.forEach((_, lane) => {
       const { x, y } = this.target(lane);

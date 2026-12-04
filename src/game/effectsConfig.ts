@@ -122,6 +122,23 @@ export const HOLD = {
   finishPower: 1,
 };
 
+/** The song list, where each song sits on a horizontal line. */
+export const MENU = {
+  /** Smallest distance between lines, and how many lines apart the songs sit. */
+  spacing: 22,
+  linesPerRow: 3,
+  maxRows: 7,
+  /** Height kept clear of rows for the heading and hint. */
+  margin: 220,
+  enterSeconds: 0.6,
+  /** Brightness of a song's line; the lines between stay faint. */
+  lineShading: [0.3],
+  /** Color of the song lines that aren't highlighted. */
+  grey: '165, 170, 182',
+  /** The steady light on the highlighted song's line. */
+  glow: { alpha: 0.3, width: 3, neighbors: 0, falloff: 0, period: 1.8, fadeIn: 0.15 },
+};
+
 /** How the playing field is viewed. */
 export const VIEW = {
   /** Perspective strength: 0 is the flat top-down view, 1 is steep. */

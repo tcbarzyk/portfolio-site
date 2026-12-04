@@ -43,24 +43,21 @@ export function fieldLayout(numLines: number, width: number, height: number): Fi
 }
 
 /**
- * Title screen to playing field. Resolves false if another animation took over
+ * Song list to playing field. Resolves false if another animation took over
  * before this one finished.
  */
 export async function enterField(lines: LineRenderer, container: HTMLElement, theme: Theme): Promise<boolean> {
   const { laneBrightness, horizon } = COLOR;
-  lines.palette = { lanes: theme.lanes, laneBrightness, horizon: { ...horizon, color: theme.accent } };
   container.style.setProperty('--field-background', `rgb(${theme.background})`);
-  // Let the title fade away on its own first
-  if (!(await lines.animateTo({}, 0.45))) return false;
-
-  // Still and straight, as the background takes on the song's color
   container.classList.add('playing');
-  lines.setEffect('straight', 0.8);
-  if (!(await lines.animateTo({}, 0.8))) return false;
+  lines.setEffect('straight', 0.6);
 
-  // Squeeze together, turn upright, then open out across the screen
+  // Squeeze together straight away, the menu's highlights fading as they go,
+  // then turn upright and open out across the screen
   const center = lines.numLines / 2 - 0.5;
-  if (!(await lines.animateTo({ spacing: BUNDLE_SPACING, center }, 0.6))) return false;
+  if (!(await lines.animateTo({ spacing: BUNDLE_SPACING, center, emphasis: 0 }, 0.6))) return false;
+  // Swapped while no line is highlighted, so the change isn't seen
+  lines.palette = { lanes: theme.lanes, laneBrightness, horizon: { ...horizon, color: theme.accent } };
   if (!(await lines.animateTo({ angle: Math.PI / 2 }, 0.7))) return false;
 
   const field = fieldLayout(lines.numLines, container.clientWidth, container.clientHeight);
@@ -77,15 +74,13 @@ export async function enterField(lines: LineRenderer, container: HTMLElement, th
   return lines.animateTo({ tilt: Math.min(VIEW.tilt, 1) }, 0.7);
 }
 
-/** The same journey in reverse, a little quicker. Works from any point in `enterField`. */
-export async function leaveField(lines: LineRenderer, container: HTMLElement): Promise<void> {
-  const rest = lines.restPose();
+/**
+ * Fold the field back into a level bundle of lines, ready for the menu to open
+ * out. Works from any point in `enterField`.
+ */
+export async function leaveField(lines: LineRenderer): Promise<void> {
   const center = lines.numLines / 2 - 0.5;
-  await lines.animateTo({ tilt: rest.tilt }, 0.4);
+  await lines.animateTo({ tilt: 0 }, 0.4);
   await lines.animateTo({ spacing: BUNDLE_SPACING, center, emphasis: 0 }, 0.45);
-  await lines.animateTo({ angle: rest.angle }, 0.5);
-  await lines.animateTo({ spacing: rest.spacing, center: rest.center }, 0.45);
-  container.classList.remove('playing');
-  lines.setEffect('wave', 0.6);
-  await lines.animateTo({}, 0.6);
+  await lines.animateTo({ angle: 0 }, 0.5);
 }

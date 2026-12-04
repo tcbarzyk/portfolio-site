@@ -21,6 +21,11 @@ export interface Theme {
 }
 
 export interface Chart {
+  /** Stable name that best scores are saved under. */
+  id: string;
+  title: string;
+  /** 1 (easiest) to 5. */
+  difficulty: number;
   audio: string;
   bpm: number;
   beatsPerBar: number;
@@ -43,21 +48,24 @@ export function notePower(chart: Chart, note: Note): number {
 }
 
 /** Place a repeating lane pattern, one note every `step` beats. `null` is a rest. */
-function phrase(startBeat: number, step: number, lanes: (number | null)[]): Note[] {
+export function phrase(startBeat: number, step: number, lanes: (number | null)[]): Note[] {
   return lanes.flatMap((lane, i) => (lane === null ? [] : [{ beat: startBeat + i * step, lane }]));
 }
 
 /** Notes that start together. */
-function chord(beat: number, ...lanes: number[]): Note[] {
+export function chord(beat: number, ...lanes: number[]): Note[] {
   return lanes.map((lane) => ({ beat, lane }));
 }
 
 /** Holds of equal length that start together. */
-function holds(beat: number, length: number, ...lanes: number[]): Note[] {
+export function holds(beat: number, length: number, ...lanes: number[]): Note[] {
   return lanes.map((lane) => ({ beat, lane, length }));
 }
 
 export const prototypeChart: Chart = {
+  id: 'aurora-run',
+  title: 'Aurora Run',
+  difficulty: 4,
   audio: '/music/metronome-100bpm.mp3',
   bpm: 100,
   beatsPerBar: 4,
@@ -70,7 +78,7 @@ export const prototypeChart: Chart = {
       '167, 139, 250', // violet
     ],
     accent: '129, 140, 248',
-    background: '10, 12, 20',
+    background: '0, 0, 0',
   },
   offset: 0.023,
   endBeat: 92,
