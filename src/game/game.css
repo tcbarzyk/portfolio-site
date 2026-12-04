@@ -7,6 +7,8 @@
 }
 
 .game {
+  /* Set from the window size, so text grows with the playing field */
+  --unit: 1;
   position: absolute;
   inset: 0;
   z-index: 30;
@@ -47,12 +49,12 @@
   top: 1rem;
   right: 1.25rem;
   text-align: right;
-  font-size: 1.75rem;
+  font-size: calc(2.25rem * var(--unit));
   font-variant-numeric: tabular-nums;
 }
 
 .game-stats [data-hud='combo'] {
-  font-size: 1rem;
+  font-size: calc(1.2rem * var(--unit));
   opacity: 0.7;
 }
 
@@ -61,7 +63,7 @@
   top: 18%;
   width: 100%;
   text-align: center;
-  font-size: 1.1rem;
+  font-size: calc(1.4rem * var(--unit));
   letter-spacing: 0.15em;
   text-transform: uppercase;
 }

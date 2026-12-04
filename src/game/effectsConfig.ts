@@ -75,6 +75,34 @@ export const EFFECTS = {
   },
 };
 
+/** How the playing field is viewed. */
+export const VIEW = {
+  /** Perspective strength: 0 is the flat top-down view, 1 is steep. */
+  tilt: 0.5,
+  /** Seconds a note is on screen before it reaches its target. */
+  approach: { flat: 1.6, tilted: 2.2 },
+};
+
+/** Sizes of the playing field. Pixel values are for a 1280 x 800 window and scale from there. */
+export const SIZE = {
+  /** The window size that pixel values are designed for, and how far scaling may go. */
+  reference: { width: 1280, height: 800, min: 0.6, max: 1.8 },
+  /**
+   * Preferred distance between lanes at the hit line, as a share of the window.
+   * The smaller of the two wins; narrow screens get at least `narrow`.
+   */
+  laneGap: { ofWidth: 0.16, ofHeight: 0.28, narrow: { pixels: 90, ofWidth: 0.23 } },
+  /** Note width as a share of the lane gap. */
+  noteWidth: 0.6,
+  noteDepth: 24,
+  /** Hit targets, slightly larger than the notes that land on them. */
+  targetWidth: 0.66,
+  targetDepth: 38,
+  /** Hold tail width as a share of the note width. */
+  tailWidth: 0.55,
+  cornerRadius: 9,
+};
+
 export function byPower([weak, strong]: Range, power: number): number {
   return weak + (strong - weak) * power;
 }

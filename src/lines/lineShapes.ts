@@ -51,6 +51,8 @@ export function blendWeights(from: EffectWeights, to: EffectWeights, t: number):
 }
 
 export function lineOffset(point: LinePoint, weights: EffectWeights): number {
+  // Fully straight lines don't need the noise at all
+  if (weights.straight === 1) return 0;
   const wave = noise(point.x, point.baseY, point.time, point.lineIndex);
   let offset = 0;
   for (const effect of LINE_EFFECTS) {

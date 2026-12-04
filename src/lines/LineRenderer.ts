@@ -23,6 +23,8 @@ const LANE_WIDTH = 4.5;
 const DARK_COLOR = [255, 255, 255];
 const LANE_ALPHA = 0.55;
 const BACKGROUND_LINE_ALPHA = 0.07;
+/** Share of a line's brightness lost at the far end when fully tilted. */
+const FAR_FADE = 0.85;
 
 /** How the field as a whole is arranged and colored. */
 export interface Pose {
@@ -36,6 +38,18 @@ export interface Pose {
   dark: number;
   /** 0 shades all lines evenly, 1 highlights the lanes and fades the rest. */
   emphasis: number;
+  /**
+   * Perspective on the vertical field. 0 is flat; towards 1, the far (top) end
+   * leans further away. The row at `pivot` stays exactly where it was.
+   */
+  tilt: number;
+}
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  /** Apparent size at this depth; 1 on the pivot row. */
+  scale: number;
 }
 
 export class LineRenderer {
@@ -65,6 +79,10 @@ export class LineRenderer {
   private readonly poseTween = new Tween();
   private poseDone: ((completed: boolean) => void) | null = null;
   private lanes: number[] = [];
+  /** Row that perspective leaves in place, as a fraction of the height below the middle. */
+  pivot = 0;
+  /** Multiplier for line widths, phased in along with the lane emphasis. */
+  widthScale = 1;
 
   private frameId: number | null = null;
   private lastTimestamp: number | null = null;
@@ -102,7 +120,7 @@ export class LineRenderer {
 
   /** The arrangement used behind the title screen. */
   restPose(): Pose {
-    return { angle: 0, spacing: this.defaultSpacing, center: this.numLines / 2, dark: 0, emphasis: 0 };
+    return { angle: 0, spacing: this.defaultSpacing, center: this.numLines / 2, dark: 0, emphasis: 0, tilt: 0 };
   }
 
   /**
@@ -163,13 +181,32 @@ export class LineRenderer {
   }
 
   /** Convert a point from field coordinates to canvas CSS pixels. */
-  toScreen(point: { x: number; y: number }): { x: number; y: number } {
-    const cos = Math.cos(this.pose.angle);
-    const sin = Math.sin(this.pose.angle);
+  toScreen(point: { x: number; y: number }): ScreenPoint {
+    const { angle, tilt } = this.pose;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const x = this.width / 2 + point.x * cos - point.y * sin;
+    const y = this.height / 2 + point.x * sin + point.y * cos;
+    if (tilt === 0) return { x, y, scale: 1 };
+    const pivotY = this.height * (0.5 + this.pivot);
+    const scale = 1 / (1 + (tilt * (pivotY - y)) / this.height);
     return {
-      x: this.width / 2 + point.x * cos - point.y * sin,
-      y: this.height / 2 + point.x * sin + point.y * cos,
+      x: this.width / 2 + (x - this.width / 2) * scale,
+      y: pivotY - (pivotY - y) * scale,
+      scale,
     };
+  }
+
+  /** How far along a vertical line the top edge of the screen is. */
+  farEnd(): number {
+    const { tilt } = this.pose;
+    if (tilt === 0) return -this.height / 2;
+    const onScreen = 0.5 + this.pivot;
+    return this.height * (this.pivot - onScreen / (1 - tilt * onScreen));
+  }
+
+  get tilt(): number {
+    return this.pose.tilt;
   }
 
   private advancePose(dt: number): void {
@@ -182,6 +219,7 @@ export class LineRenderer {
       center: mix('center'),
       dark: mix('dark'),
       emphasis: mix('emphasis'),
+      tilt: mix('tilt'),
     };
     if (t === 1 && this.poseDone) {
       this.poseDone(true);
@@ -189,7 +227,7 @@ export class LineRenderer {
     }
   }
 
-  private strokeStyle(lineIndex: number): string {
+  private lineColor(lineIndex: number): { rgb: string; alpha: number } {
     const { dark, emphasis } = this.pose;
     const centerDist = Math.abs(lineIndex - this.numLines / 2) / (this.numLines / 2);
     const evenAlpha = 0.3 * (1 - centerDist * 0.6);
@@ -199,7 +237,7 @@ export class LineRenderer {
       .split(',')
       .map(Number)
       .map((channel, i) => Math.round(channel + (DARK_COLOR[i] - channel) * dark));
-    return `rgba(${rgb.join(', ')}, ${alpha})`;
+    return { rgb: rgb.join(', '), alpha };
   }
 
   /** Pass `lights: false` to draw them later with `renderLights`, above other content. */
@@ -208,13 +246,9 @@ export class LineRenderer {
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    this.enterField();
-    const half = this.halfLength();
-
     for (let i = 0; i < this.numLines; i++) {
-      ctx.strokeStyle = this.strokeStyle(i);
-      ctx.lineWidth = LINE_WIDTH + this.extraWidth(i);
-      this.strokeLine(i, -half, half);
+      const { rgb, alpha } = this.lineColor(i);
+      this.drawLine(i, rgb, alpha, this.scaled(LINE_WIDTH + this.extraWidth(i)));
     }
 
     if (lights) this.renderLights();
@@ -222,17 +256,16 @@ export class LineRenderer {
 
   /** Draw the lit lines of any active ripples. */
   renderLights(): void {
-    const { ctx } = this;
-    this.enterField();
-    const half = this.halfLength();
     for (let i = 0; i < this.numLines; i++) {
       for (const light of this.ripples.lights(i)) {
-        ctx.strokeStyle = `rgba(${light.color}, ${Math.min(light.alpha, 1)})`;
         // Widen along with the lane so its light still covers it
-        ctx.lineWidth = light.width + this.extraWidth(i);
-        this.strokeLine(i, -half, half);
+        this.drawLine(i, light.color, Math.min(light.alpha, 1), this.scaled(light.width + this.extraWidth(i)));
       }
     }
+  }
+
+  private scaled(width: number): number {
+    return width * (1 + (this.widthScale - 1) * this.pose.emphasis);
   }
 
   private extraWidth(lineIndex: number): number {
@@ -254,20 +287,46 @@ export class LineRenderer {
     return (Math.abs(this.width * Math.cos(angle)) + Math.abs(this.height * Math.sin(angle))) / 2;
   }
 
-  /** Stroke part of a line, including ripple displacement. */
-  private strokeLine(lineIndex: number, from: number, to: number): void {
+  /** Draw one line across the whole screen, including ripple displacement. */
+  private drawLine(lineIndex: number, rgb: string, alpha: number, width: number): void {
     const { ctx } = this;
-    ctx.beginPath();
+    const { tilt } = this.pose;
+    const half = this.halfLength();
+    const from = Math.min(-half, this.farEnd());
+    const points: { x: number; y: number }[] = [];
     for (let along = from; ; along += SAMPLE_STEP) {
-      const clamped = Math.min(along, to);
+      const clamped = Math.min(along, half);
       // pointOnLine leaves ripples out, so notes and rings stay steady
       const point = this.pointOnLine(lineIndex, clamped);
-      const y = point.y + this.ripples.offset(lineIndex, clamped);
-      if (along === from) ctx.moveTo(point.x, y);
-      else ctx.lineTo(point.x, y);
-      if (clamped === to) break;
+      points.push({ x: point.x, y: point.y + this.ripples.offset(lineIndex, clamped) });
+      if (clamped === half) break;
     }
-    ctx.stroke();
+
+    if (tilt === 0) {
+      this.enterField();
+      ctx.beginPath();
+      points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.lineWidth = width;
+      ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+      ctx.stroke();
+      return;
+    }
+
+    // A stroke has one width, so a line that thins with distance is filled as a ribbon
+    this.overlayContext();
+    const projected = points.map((p) => this.toScreen(p));
+    ctx.beginPath();
+    for (const p of projected) ctx.lineTo(p.x - (width / 2) * p.scale, p.y);
+    for (let i = projected.length - 1; i >= 0; i--) {
+      const p = projected[i];
+      ctx.lineTo(p.x + (width / 2) * p.scale, p.y);
+    }
+    ctx.closePath();
+    const fade = ctx.createLinearGradient(0, 0, 0, this.height * (0.5 + this.pivot));
+    fade.addColorStop(0, `rgba(${rgb}, ${alpha * (1 - FAR_FADE * Math.min(tilt * 1.5, 1))})`);
+    fade.addColorStop(1, `rgba(${rgb}, ${alpha})`);
+    ctx.fillStyle = fade;
+    ctx.fill();
   }
 
   start(): void {
