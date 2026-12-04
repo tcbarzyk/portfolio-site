@@ -1,6 +1,7 @@
-const KEY = 'rhythm-best-scores';
-/** The mods each best score was set with, as their tags. */
-const MODS_KEY = 'rhythm-best-mods';
+// Scores out of the fixed maximum; those kept under the older rules don't compare
+const KEY = 'rhythm-best-v2';
+/** Marks for each best score: any award, and the mods it was set with. */
+const MODS_KEY = 'rhythm-best-v2-tags';
 
 function read<T = number>(key = KEY): Record<string, T> {
   try {

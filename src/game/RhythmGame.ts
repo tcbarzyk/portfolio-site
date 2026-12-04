@@ -16,6 +16,7 @@ import { ResultsScreen, type ResultsOptions } from './ResultsScreen';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { ScoreCounter } from './ScoreCounter';
 import { ScoreStreaks } from './ScoreStreaks';
+import { SCORING } from './scoring';
 import { saveScore } from './scores';
 import { loadSettings, VOLUME_STEPS } from './settings';
 import { sfx } from './sfx';
@@ -107,6 +108,8 @@ export class RhythmGame {
   private readonly holds = new HoldEffects();
   private readonly combo = new ComboNumeral();
   private readonly score: ScoreCounter;
+  /** The flow level last shown. */
+  private flowLevel = 1;
   private readonly scoreBox: HTMLElement;
   private readonly streaks = new ScoreStreaks();
   /** Where streaks land, or null when there's no room for the score beside the lanes. */
@@ -135,6 +138,7 @@ export class RhythmGame {
         <div class="score-body">
           <div class="score-label">Score</div>
           <div class="score-value" data-hud="score"></div>
+          <div class="score-flow" aria-hidden="true"><span class="score-level"></span><i><b></b></i></div>
         </div>
       </div>
       <div class="game-grade" data-hud="grade"></div>
@@ -229,19 +233,24 @@ export class RhythmGame {
   private begin(): void {
     if (!this.buffer) return;
     const { chart } = this.options;
+    this.highPoints = (chart.kiai ?? []).map(([from, to]) => [beatToSeconds(chart, from), beatToSeconds(chart, to)]);
+    /** What a hit at this time counts for in the flow. */
+    const weight = (at: number) => (this.highPoints.some(([from, to]) => at >= from && at < to) ? SCORING.highWeight : 1);
     const notes: TimedNote[] = chart.notes
       .map((note): TimedNote => {
         const time = beatToSeconds(chart, note.beat);
-        const timed: TimedNote = { time, lane: note.lane, power: notePower(chart, note), grade: null };
+        const timed: TimedNote = { time, lane: note.lane, power: notePower(chart, note), weight: weight(time), grade: null };
         if (note.length) {
           const end = beatToSeconds(chart, note.beat + note.length);
-          timed.hold = { end, pulse: this.pulseInterval(note.beat), state: 'waiting', heldUntil: time };
+          timed.hold = { end, weight: weight(end), pulse: this.pulseInterval(note.beat), state: 'waiting', heldUntil: time };
         }
         return timed;
       })
       .sort((a, b) => a.time - b.time);
     this.judge = new Judge(notes, multiplier(this.mods));
-    this.highPoints = (chart.kiai ?? []).map(([from, to]) => [beatToSeconds(chart, from), beatToSeconds(chart, to)]);
+    // Holds tick the score up in small steps; only a good part of a note's worth is rolled
+    this.score.rollFrom = (SCORING.accuracy / Math.max(notes.length, 1)) * 0.25;
+    this.flowLevel = 1;
     this.high = false;
     this.markHighPoints();
     this.bars = tempoMap(chart).barTimes(beatToSeconds(chart, chart.endBeat), chart.beatsPerBar, MEASURE.minGap);
@@ -384,7 +393,8 @@ export class RhythmGame {
     const results = summarize(this.judge);
     // A run cut short earns the lowest rank, however well it went until then
     if (failed) results.rank = 'D';
-    const record = !failed && !this.auto && saveScore(this.options.chart.id, results.score, tags(this.mods));
+    const marks = [results.award === 'all perfect' ? 'AP' : results.award ? 'FC' : '', tags(this.mods)].filter(Boolean).join(' ');
+    const record = !failed && !this.auto && saveScore(this.options.chart.id, results.score, marks);
     const remark = failed ? 'failed, not saved' : this.auto ? 'auto, not saved' : record ? 'new best' : null;
     this.pending = { results, remark, failed };
     this.phase = 'outro';
@@ -639,7 +649,30 @@ export class RhythmGame {
   private updateStats(): void {
     if (this.judge.combo === 0 && this.combo.value >= SFX_BREAK_FROM) sfx.play('break');
     this.score.set(this.judge.score - this.streaks.pending);
-    if (this.combo.set(this.judge.combo)) this.celebrate();
+    const celebrated = this.combo.set(this.judge.combo);
+    if (celebrated) this.celebrate();
+    this.showFlow(celebrated);
+  }
+
+  /** Show the flow level under the score, which lights up at the top one. */
+  private showFlow(celebrated: boolean): void {
+    const { level, progress } = this.judge.flow;
+    const label = this.root.querySelector<HTMLElement>('.score-level')!;
+    this.root.querySelector<HTMLElement>('.score-flow b')!.style.transform = `scaleX(${progress})`;
+    label.textContent = `×${level}`;
+    const top = level === SCORING.levels;
+    this.scoreBox.classList.toggle('fever', top);
+    if (level === this.flowLevel) return;
+    const rose = level > this.flowLevel;
+    this.flowLevel = level;
+    label.animate(
+      rose
+        ? [{ scale: '1.7', filter: 'brightness(1.8)' }, { scale: '1', filter: 'brightness(1)' }]
+        : [{ translate: '-0.3em', color: 'rgb(255, 107, 107)' }, { translate: '0.2em', offset: 0.3 }, { translate: '0' }],
+      { duration: 380, easing: 'ease-out' },
+    );
+    // Reaching the top sends a ripple out, unless a milestone is already doing so
+    if (top && rose && !celebrated) this.ripple(TEXT.milestoneRipple);
   }
 
   /** Send a ripple across the whole field from the middle. */

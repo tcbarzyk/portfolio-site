@@ -1,11 +1,13 @@
+import { Flow, SCORING } from './scoring';
+
 export type Grade = 'perfect' | 'good' | 'miss';
 
 /** Largest timing error, in seconds, that still earns each grade. */
 export const HIT_WINDOWS = { perfect: 0.065, good: 0.14 };
-const POINTS: Record<Grade, number> = { perfect: 100, good: 50, miss: 0 };
+/** What a note's grade earns toward accuracy. */
+export const GRADE_VALUE: Record<Grade, number> = { perfect: 1, good: 0.5, miss: 0 };
 /** Letting go of a hold this close to its end still completes it. */
 export const RELEASE_GRACE = 0.1;
-const HOLD_POINTS_PER_SECOND = 100;
 /** How long a finished note stays within reach, so it can still be drawn leaving. */
 const LINGER_SECONDS = 2;
 /** After a pause, how long past where the song stopped a hold may be picked up again. */
@@ -16,6 +18,8 @@ export interface TimedNote {
   lane: number;
   /** Size of the reaction when hit, 0 to 1. */
   power?: number;
+  /** What its press counts for in the flow; 1 if unsaid. */
+  weight?: number;
   /** Grade of the press; null until the note is hit or missed. */
   grade: Grade | null;
   /** Present on hold notes only. */
@@ -24,6 +28,8 @@ export interface TimedNote {
 
 export interface Hold {
   end: number;
+  /** What seeing it through counts for in the flow; 1 if unsaid. */
+  weight?: number;
   /** Seconds between the pulses running down it. */
   pulse?: number;
   /** 'waiting' until the head is hit. A missed head leaves it there. */
@@ -42,7 +48,9 @@ export interface Hit {
 }
 
 export class Judge {
-  private points = 0;
+  /** Notes' worth of accuracy earned so far. */
+  private earned = 0;
+  readonly flow: Flow;
   combo = 0;
   maxCombo = 0;
   readonly counts: Record<Grade, number> = { perfect: 0, good: 0, miss: 0 };
@@ -53,14 +61,30 @@ export class Judge {
   private interrupted: TimedNote[] = [];
 
   get score(): number {
-    return Math.round(this.points * this.multiplier);
+    return Math.round((this.accuracyPoints + this.flow.points) * this.multiplier);
+  }
+
+  /** The score split into what accuracy brought and what flow did. */
+  get breakdown(): { accuracy: number; flow: number } {
+    const accuracy = Math.round(this.accuracyPoints * this.multiplier);
+    return { accuracy, flow: this.score - accuracy };
+  }
+
+  private get accuracyPoints(): number {
+    return this.notes.length ? (SCORING.accuracy * this.earned) / this.notes.length : 0;
   }
 
   /** `notes` must be sorted by time. */
   constructor(
     readonly notes: TimedNote[],
     private readonly multiplier = 1,
-  ) {}
+  ) {
+    const hits = notes.flatMap((note) => {
+      const press = { time: note.time, weight: note.weight ?? 1 };
+      return note.hold ? [press, { time: note.hold.end, weight: note.hold.weight ?? 1 }] : [press];
+    });
+    this.flow = new Flow(hits.sort((a, b) => a.time - b.time).map((hit) => hit.weight));
+  }
 
   /**
    * The notes in play at `time`, from those just finished to those due within
@@ -110,7 +134,7 @@ export class Judge {
       this.complete(note);
     } else {
       note.hold.state = 'dropped';
-      this.combo = 0;
+      this.break();
     }
     return note;
   }
@@ -156,7 +180,7 @@ export class Judge {
           if (time <= resume.at + REGRAB_SECONDS) continue;
           delete note.hold.resume;
           note.hold.state = 'dropped';
-          this.combo = 0;
+          this.break();
           dropped.push(note);
           continue;
         }
@@ -186,7 +210,8 @@ export class Judge {
     const hold = note.hold!;
     const until = Math.min(Math.max(time, note.time), hold.end);
     if (until <= hold.heldUntil) return;
-    this.points += (until - hold.heldUntil) * HOLD_POINTS_PER_SECOND;
+    // A hold earns its note's accuracy as it is held
+    this.earned += (GRADE_VALUE[note.grade ?? 'miss'] * (until - hold.heldUntil)) / (hold.end - note.time);
     hold.heldUntil = until;
   }
 
@@ -195,19 +220,25 @@ export class Judge {
     this.credit(note, note.hold!.end);
     note.hold!.state = 'completed';
     // Seeing a hold through counts toward the streak, on top of its head
-    this.extendCombo();
+    this.extendCombo(note.hold!.weight);
   }
 
   private record(note: TimedNote, grade: Grade): void {
     note.grade = grade;
     this.counts[grade]++;
-    this.points += POINTS[grade];
-    if (grade === 'miss') this.combo = 0;
-    else this.extendCombo();
+    if (!note.hold) this.earned += GRADE_VALUE[grade];
+    if (grade === 'miss') this.break();
+    else this.extendCombo(note.weight);
   }
 
-  private extendCombo(): void {
+  private extendCombo(weight = 1): void {
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.flow.hit(weight);
+  }
+
+  private break(): void {
+    this.combo = 0;
+    this.flow.miss();
   }
 }

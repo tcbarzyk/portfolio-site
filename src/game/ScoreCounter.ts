@@ -1,11 +1,10 @@
 import { SCORE } from './effectsConfig';
 
 const DIGITS = '0123456789';
-/** Smaller jumps are the steady ticks of a hold, too frequent to finish a roll. */
-const SMALLEST_ROLL = 25;
-
 /** A score whose digits roll into place like an odometer, and react to points. */
 export class ScoreCounter {
+  /** Smaller jumps are the steady ticks of a hold, too frequent to finish a roll. */
+  rollFrom = 25;
   /** One entry per character, left to right; separators have no strip. */
   private readonly cells: { element: HTMLElement; strip: HTMLElement | null }[] = [];
   private value = -1;
@@ -27,7 +26,7 @@ export class ScoreCounter {
 
   set(value: number): void {
     if (value === this.value) return;
-    const roll = Math.abs(value - this.value) >= SMALLEST_ROLL;
+    const roll = Math.abs(value - this.value) >= this.rollFrom;
     this.value = value;
     const text = value.toLocaleString('en-US');
     this.element.setAttribute('aria-label', text);

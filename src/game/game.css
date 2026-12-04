@@ -537,7 +537,51 @@
 }
 
 .beside .score-value {
-  font-size: calc(3.4rem * var(--unit));
+  font-size: calc(3rem * var(--unit));
+}
+
+.score-value {
+  transition: filter 0.4s ease;
+}
+
+/* The flow level, and how close the next one is */
+.score-flow {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.6em;
+  margin-top: 0.5em;
+  font-size: calc(1rem * var(--unit));
+}
+
+.score-level {
+  display: inline-block;
+  font-family: 'Oxanium', 'IBM Plex Sans', sans-serif;
+}
+
+.score-flow i {
+  order: -1;
+  width: 5em;
+  height: 2px;
+  background: rgba(var(--accent), 0.2);
+}
+
+.score-flow b {
+  display: block;
+  height: 100%;
+  background: rgb(var(--accent));
+  transform: scaleX(0);
+  transform-origin: 100% 50%;
+  transition: transform 0.2s ease;
+}
+
+/* The top level lights the score up */
+.fever .score-value {
+  filter: brightness(1.25) drop-shadow(0 0 0.2em rgba(var(--accent), 0.8));
+}
+
+.fever .score-level {
+  text-shadow: 0 0 0.6em rgb(var(--accent));
 }
 
 .score-separator {
@@ -766,11 +810,11 @@
 }
 
 .song-best {
-  min-width: 6ch;
+  min-width: 9ch;
 }
 
 /* Too narrow for the dots: plain gaps between the details instead */
-@media (max-width: 880px) {
+@media (max-width: 940px) {
   .song-cell {
     min-width: var(--width);
   }

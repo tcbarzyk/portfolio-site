@@ -770,12 +770,19 @@ export class LevelSelect {
     this.memory.selected = key;
     saveMenu(this.memory);
     this.remove();
+    let game: RhythmGame | undefined;
     try {
-      await new RhythmGame({ container, lines, context, chart, onExit: () => this.show() }).start();
+      game = new RhythmGame({ container, lines, context, chart, onExit: () => this.show() });
+      await game.start();
     } catch (error) {
       console.error(error);
-      void context.close();
-      this.show();
+      // A game that got partway has to be taken down, or it stays on top of the list
+      if (game) await game.exit();
+      else {
+        void context.close();
+        this.show();
+      }
+      this.say('the song could not be started');
     }
   }
 }

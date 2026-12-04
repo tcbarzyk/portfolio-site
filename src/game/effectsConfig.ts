@@ -471,7 +471,7 @@ export const TEXT = {
 /** The score beside the lanes and how it reacts to points. */
 export const SCORE = {
   /** Where its bottom edge sits (share of window height) and its gap from the lanes. */
-  position: { y: 0.66, gap: 22, minimumRoom: 190 },
+  position: { y: 0.66, gap: 22, minimumRoom: 250 },
   /** A good hit's strength relative to a perfect one. */
   goodStrength: 0.45,
   /** The jump, color flash and digit ripple when points land. */

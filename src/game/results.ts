@@ -1,8 +1,7 @@
-import type { Grade, Judge, TimedNote } from './judge';
+import { GRADE_VALUE, type Grade, type Judge, type TimedNote } from './judge';
 
 export type Rank = 'S' | 'A' | 'B' | 'C' | 'D';
 
-const GRADE_VALUE: Record<Grade, number> = { perfect: 1, good: 0.5, miss: 0 };
 /** Lowest accuracy for each rank below S, which takes a flawless run. */
 const RANKS: [Rank, number][] = [
   ['A', 0.9],
@@ -12,6 +11,10 @@ const RANKS: [Rank, number][] = [
 
 export interface Results {
   score: number;
+  /** The score split into what accuracy brought and what flow did. */
+  breakdown: { accuracy: number; flow: number };
+  /** For a run that missed nothing, or landed everything perfectly. */
+  award: 'full combo' | 'all perfect' | null;
   /** 0 to 1. */
   accuracy: number;
   rank: Rank;
@@ -40,12 +43,20 @@ export function rankFor(accuracy: number): Rank {
   return RANKS.find(([, lowest]) => accuracy >= lowest)?.[0] ?? 'D';
 }
 
+function award({ notes, counts, maxCombo }: Judge): Results['award'] {
+  const everything = notes.length + notes.filter((note) => note.hold).length;
+  if (everything === 0 || maxCombo < everything) return null;
+  return counts.perfect === notes.length ? 'all perfect' : 'full combo';
+}
+
 export function summarize(judge: Judge): Results {
   const { notes } = judge;
   const accuracy = notes.length ? notes.reduce((sum, note) => sum + value(note), 0) / notes.length : 0;
   const holds = notes.filter((note) => note.hold);
   return {
     score: judge.score,
+    breakdown: judge.breakdown,
+    award: award(judge),
     accuracy,
     rank: rankFor(accuracy),
     maxCombo: judge.maxCombo,

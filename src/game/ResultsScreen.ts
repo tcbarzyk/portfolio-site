@@ -45,12 +45,14 @@ export class ResultsScreen {
     const { results, remark } = options;
     const { counts, holds, meanError } = results;
     const ms = Math.round(meanError * 1000);
-    const fullCombo = results.maxCombo === results.fullCombo;
+    const fullCombo = results.award !== null;
     const rows: [string, string, string?][] = [
       ['score', results.score.toLocaleString('en-US'), remark ?? undefined],
+      ['· accuracy', results.breakdown.accuracy.toLocaleString('en-US')],
+      ['· flow', results.breakdown.flow.toLocaleString('en-US')],
       // Rounded down, so nothing short of flawless reads as 100%
       ['accuracy', `${(Math.floor(results.accuracy * 1000) / 10).toFixed(1)}%`],
-      ['max combo', `${results.maxCombo} / ${results.fullCombo}`, fullCombo ? 'full combo' : undefined],
+      ['max combo', `${results.maxCombo} / ${results.fullCombo}`, results.award ?? undefined],
       ['perfect', String(counts.perfect)],
       ['good', String(counts.good)],
       ['miss', String(counts.miss)],
