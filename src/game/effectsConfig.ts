@@ -124,6 +124,8 @@ export const HOLD = {
 
 /** The song list, where each song sits on a horizontal line. */
 export const MENU = {
+  /** Printing the songs once the lines are in place, in milliseconds: each line, and the gap between starts. */
+  print: { line: 280, stagger: 90 },
   /** Smallest distance between lines, and how many lines apart the songs sit. */
   spacing: 22,
   linesPerRow: 3,
@@ -179,6 +181,18 @@ export const PAUSE = {
   rewindBeats: 4,
   countFrom: 3,
   count: { size: 220, alpha: 0.75 },
+};
+
+/** The settings screen. */
+export const OPTIONS = {
+  /** Seconds for the lines to gather beside it. */
+  gather: 0.9,
+  /** Printing, in milliseconds: the wait for the lines to clear, then each character and row. */
+  print: { wait: 550, typing: 30, row: 70 },
+  /** The sample lane: seconds between notes, their height, and how long one lingers on the line. */
+  preview: { every: 0.6, noteHeight: 12, fade: 0.18 },
+  /** The metronome tapped along to, and how many taps make a measurement. */
+  calibration: { audio: '/music/metronome-100bpm.mp3', bpm: 100, firstBeat: 0.023, taps: 16 },
 };
 
 /** How the playing field is viewed. */

@@ -30,18 +30,17 @@
 .game-auto,
 .game-progress,
 .game-score,
-.game-grade,
-.game-offset {
+.game-grade {
   transition: opacity 0.6s ease;
 }
 
-.game.cleared > :is(.game-exit, .game-auto, .game-progress, .game-score, .game-grade, .game-offset) {
+.game.cleared > :is(.game-exit, .game-auto, .game-progress, .game-score, .game-grade) {
   opacity: 0;
   pointer-events: none;
 }
 
 /* Low power: the score and progress dim along with the field */
-.game.paused > :is(.game-score, .game-progress, .game-offset) {
+.game.paused:not(.cleared) > :is(.game-score, .game-progress) {
   opacity: 0.35;
 }
 
@@ -185,6 +184,117 @@
 
 .results-actions button:focus::before {
   visibility: visible;
+}
+
+/* The settings, printed like the results, with a sample lane next to the gathered lines */
+.config {
+  /* Above the song list's and the field's own layers */
+  z-index: 31;
+  user-select: none;
+  touch-action: none;
+  padding-left: calc(clamp(1rem, 6vw, 5rem) + 5rem);
+}
+
+.config-preview {
+  transition: opacity 0.3s ease;
+  position: absolute;
+  top: 0;
+  left: clamp(0.75rem, 3vw, 2.5rem);
+  width: 3.5rem;
+  height: 100%;
+  pointer-events: none;
+}
+
+.config-rows,
+.config-calibration {
+  margin-top: 1.5rem;
+}
+
+.config-row {
+  display: flex;
+  gap: 1ch;
+  white-space: nowrap;
+  line-height: 2.4rem;
+}
+
+.config-row::before {
+  content: '>';
+  visibility: hidden;
+}
+
+.config-row.selected {
+  color: #e4e6eb;
+}
+
+/* Not before its row has printed: a visible marker would show through a hidden row */
+.config-row.selected:not(.pending)::before {
+  visibility: visible;
+  color: rgb(var(--accent));
+}
+
+.config button {
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.config-value {
+  min-width: 12ch;
+  text-align: center;
+  color: #e4e6eb;
+}
+
+.config-row.selected .config-value,
+.config-row.selected [data-activate] {
+  color: rgb(var(--accent));
+}
+
+.config-calibration p {
+  line-height: 2.4rem;
+}
+
+.config-calibration em {
+  font-style: normal;
+  color: rgb(var(--accent));
+}
+
+.config-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 3ch;
+}
+
+.config.unprinted .config-preview {
+  opacity: 0;
+}
+
+/* A moving lane would be something to tap along to, in place of the sound */
+.config.calibrating .config-rows,
+.config.calibrating .config-preview {
+  display: none;
+}
+
+.songs-back.songs-options {
+  top: 3.5rem;
+}
+
+@media (max-width: 640px) {
+  .config {
+    padding-left: 3rem;
+  }
+
+  .config-preview {
+    left: 0.25rem;
+    width: 2rem;
+  }
+
+  .config-value {
+    min-width: 8ch;
+  }
 }
 
 .game-button {
@@ -339,15 +449,6 @@
     0 0 8px var(--field-background, #0b0c10);
 }
 
-.game-offset {
-  position: absolute;
-  bottom: 0.75rem;
-  left: 1rem;
-  font-size: 1.1rem;
-  opacity: 0.55;
-  white-space: pre;
-}
-
 .songs {
   position: absolute;
   inset: 0;
@@ -432,6 +533,16 @@
   opacity: 0.45;
 }
 
+
+/* Typed across its line from the left */
+@keyframes print {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
 
 /* The prompt marking the highlighted song; its space is always kept */
 .song-label::before {

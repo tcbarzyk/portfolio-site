@@ -1,6 +1,7 @@
 import type { LineRenderer } from '../lines/LineRenderer';
 import type { Chart } from './chart';
 import { MENU } from './effectsConfig';
+import { OptionsScreen } from './OptionsScreen';
 import { RhythmGame } from './RhythmGame';
 import { bestScore } from './scores';
 import { songs } from './songs';
@@ -10,6 +11,8 @@ import './game.css';
 const NAME_WIDTH = 20;
 /** Dots between the other details. */
 const LEADER = '.....';
+/** Highlight color of the settings when no song is involved. */
+const OPTIONS_ACCENT = '201, 204, 211';
 /** Shortest time between songs stepped through with the mouse wheel. */
 const WHEEL_PAUSE_MS = 120;
 
@@ -34,6 +37,9 @@ export class LevelSelect {
   /** The line under each visible row, top to bottom. */
   private rowLines: number[] = [];
   private wheeledAt = 0;
+  /** When the first song starts printing, as a `performance.now()` timestamp. */
+  private printAt = 0;
+  private settings: OptionsScreen | null = null;
 
   constructor(private readonly options: LevelSelectOptions) {}
 
@@ -46,11 +52,13 @@ export class LevelSelect {
     this.root = document.createElement('div');
     this.root.className = 'songs';
     this.root.innerHTML = `
-      <button class="game-button songs-back" type="button">[esc] back</button>
+      <button class="game-button songs-back" type="button">[esc] exit</button>
+      <button class="game-button songs-back songs-options" type="button">[o] options</button>
       <div class="songs-list"></div>
     `;
     container.append(this.root);
     this.root.querySelector('.songs-back')!.addEventListener('click', () => void this.close(), { signal });
+    this.root.querySelector('.songs-options')!.addEventListener('click', () => this.openOptions(), { signal });
     window.addEventListener('keydown', this.onKeyDown, { signal });
     window.addEventListener('wheel', this.onWheel, { signal });
     window.addEventListener('resize', () => this.layout(0), { signal });
@@ -62,6 +70,7 @@ export class LevelSelect {
     lines.laneShading = MENU.lineShading;
     lines.setEffect('straight', MENU.enterSeconds);
     this.selected = -1;
+    this.printAt = performance.now() + MENU.enterSeconds * 1000;
     this.layout(MENU.enterSeconds);
     this.select(-1, true);
     // Fades in once the stylesheet has seen it hidden
@@ -77,6 +86,23 @@ export class LevelSelect {
     lines.setEffect('wave', MENU.enterSeconds);
     await lines.animateTo(rest, MENU.enterSeconds);
     onClose();
+  }
+
+  private openOptions(): void {
+    const { container, lines } = this.options;
+    this.remove();
+    const keys = new AbortController();
+    this.settings = new OptionsScreen({
+      container,
+      lines,
+      accent: OPTIONS_ACCENT,
+      onClose: () => {
+        keys.abort();
+        this.settings = null;
+        this.show();
+      },
+    });
+    window.addEventListener('keydown', (event) => this.settings?.key(event), { signal: keys.signal });
   }
 
   private remove(): void {
@@ -152,7 +178,11 @@ export class LevelSelect {
       row.classList.toggle('selected', this.first + slot === this.selected);
       row.classList.toggle('more-above', slot === 0 && this.first > 0);
       row.classList.toggle('more-below', slot === rows.length - 1 && this.first + rows.length < songs.length);
-      row.innerHTML = `<span class="song-label">
+      // Rows are rebuilt on every highlight, so the delay counts from where the printing has got to
+      const delay = this.printAt + slot * MENU.print.stagger - performance.now();
+      const printing =
+        delay > -MENU.print.line ? ` printing" style="animation: print ${MENU.print.line}ms steps(32) ${delay}ms both` : '';
+      row.innerHTML = `<span class="song-label${printing}">
         <span class="song-name">
           <span class="song-title">${song.title}</span>
           <span class="song-leader" aria-hidden="true">${dots}</span>
@@ -199,6 +229,12 @@ export class LevelSelect {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === 'Escape') {
       if (!event.repeat) void this.close();
+      return;
+    }
+    if (event.code === 'KeyO') {
+      // Stops the press from reaching the settings it opens
+      event.stopImmediatePropagation();
+      if (!event.repeat) this.openOptions();
       return;
     }
     const step = { ArrowUp: -1, KeyW: -1, ArrowDown: 1, KeyS: 1 }[event.code];

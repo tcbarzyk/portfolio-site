@@ -7,6 +7,7 @@ import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
 import { HIT_WINDOWS, Judge, type Grade, type TimedNote } from './judge';
+import { OptionsScreen } from './OptionsScreen';
 import { PauseOverlay } from './PauseOverlay';
 import { summarize, type Results } from './results';
 import { ResultsScreen } from './ResultsScreen';
@@ -14,17 +15,16 @@ import { raisedPolygon, roundedPolygon, shade } from './shapes';
 import { ScoreCounter } from './ScoreCounter';
 import { ScoreStreaks } from './ScoreStreaks';
 import { saveScore } from './scores';
+import { loadSettings, VOLUME_STEPS } from './settings';
 import { SongPlayer } from './SongPlayer';
 import { enterField, fieldLayout, gutter, HIT_ANCHOR, leaveField, reopenField, type Field } from './transitions';
 import './game.css';
 
 const LANE_CODES = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
 const LANE_LABELS = ['D', 'F', 'J', 'K'];
-/** What each pad does while paused. J is left empty, keeping distance before quitting. */
-const PAUSE_ACTIONS = ['resume', 'retry', '', 'songs'] as const;
+/** What each pad does while paused. */
+const PAUSE_ACTIONS = ['resume', 'retry', 'options', 'songs'] as const;
 const OVERLAY_FADE_SECONDS = 0.35;
-const OFFSET_STEP_MS = 5;
-const OFFSET_KEY = 'rhythm-offset-ms';
 
 /** Perfect hits take a pale version of the song's color instead. */
 const GRADE_COLORS: Record<Exclude<Grade, 'perfect'>, string> = {
@@ -46,7 +46,7 @@ export interface RhythmGameOptions {
 export class RhythmGame {
   private readonly player: SongPlayer;
   private readonly root: HTMLDivElement;
-  private readonly hud: Record<'score' | 'progress' | 'grade' | 'message' | 'offset', HTMLElement>;
+  private readonly hud: Record<'score' | 'progress' | 'grade' | 'message', HTMLElement>;
   private readonly autoButton: HTMLButtonElement;
   private readonly exitButton: HTMLButtonElement;
   private readonly abort = new AbortController();
@@ -55,7 +55,9 @@ export class RhythmGame {
   private judge = new Judge([]);
   private playing = false;
   /** `outro` runs from the last note to the results; `reopening` from retry back to play. */
-  private phase: 'play' | 'paused' | 'outro' | 'results' | 'reopening' = 'play';
+  private phase: 'play' | 'paused' | 'options' | 'outro' | 'results' | 'reopening' = 'play';
+  private optionsScreen: OptionsScreen | null = null;
+  private settings = loadSettings();
   private readonly pause = new PauseOverlay();
   /** Song position where the last pause stopped. */
   private pausedAt = 0;
@@ -78,7 +80,6 @@ export class RhythmGame {
   private field: Field = { lanes: [], spacing: 0, center: 0, laneGap: 0, unit: 1 };
   private frameId = 0;
   private lastTimestamp: number | null = null;
-  private offsetMs = readOffset();
   private readonly held = new Set<number>();
   /** Lane each active mouse button or finger is pressing. */
   private readonly pointers = new Map<number, number>();
@@ -102,7 +103,7 @@ export class RhythmGame {
     this.root = document.createElement('div');
     this.root.className = 'game';
     this.root.innerHTML = `
-      <button class="game-exit" type="button">press esc to go back</button>
+      <button class="game-exit" type="button">[esc] back</button>
       <button class="game-button game-auto" type="button" aria-pressed="false">Auto: off</button>
       <div class="game-progress" data-hud="progress"></div>
       <div class="game-score">
@@ -115,7 +116,6 @@ export class RhythmGame {
       <div class="game-center">
         <p data-hud="message" role="status">Loading…</p>
       </div>
-      <div class="game-offset" data-hud="offset"></div>
     `;
     const find = (name: string) => this.root.querySelector<HTMLElement>(`[data-hud="${name}"]`)!;
     this.hud = {
@@ -123,7 +123,6 @@ export class RhythmGame {
       progress: find('progress'),
       grade: find('grade'),
       message: find('message'),
-      offset: find('offset'),
     };
     this.scoreBox = this.root.querySelector<HTMLElement>('.game-score')!;
     this.score = new ScoreCounter(this.hud.score, this.root.querySelector<HTMLElement>('.score-body')!);
@@ -158,7 +157,7 @@ export class RhythmGame {
     );
     this.autoButton.addEventListener('click', () => this.toggleAuto(), { signal });
 
-    this.showOffset();
+    this.applySettings();
     this.frameId = requestAnimationFrame(this.tick);
 
     // Load during the intro so the song is ready when the field is
@@ -180,6 +179,7 @@ export class RhythmGame {
     if (this.abort.signal.aborted) return;
     this.abort.abort();
     this.results?.remove();
+    this.optionsScreen?.remove();
     cancelAnimationFrame(this.frameId);
     this.player.stop();
     // Give the fade-out time to finish before releasing the audio device
@@ -232,7 +232,7 @@ export class RhythmGame {
     this.pausedAt = 0;
     this.pause.reset();
     this.root.classList.remove('paused');
-    this.exitButton.textContent = 'press esc to pause';
+    this.exitButton.textContent = '[esc] pause';
     this.clearGrade();
     this.updateStats();
     this.player.play(this.buffer);
@@ -272,7 +272,7 @@ export class RhythmGame {
     this.countTo = first + Math.floor((this.pausedAt - first) / beat) * beat;
     this.phase = 'play';
     this.root.classList.remove('paused');
-    this.player.play(this.buffer, this.countTo - PAUSE.rewindBeats * beat + this.offsetMs / 1000);
+    this.player.play(this.buffer, this.countTo - PAUSE.rewindBeats * beat + this.settings.offsetMs / 1000);
     // Keys already down pick their holds straight back up
     const down = this.auto ? LANE_CODES.map((_, lane) => lane) : [...this.keysDown];
     for (const lane of down) {
@@ -280,9 +280,49 @@ export class RhythmGame {
     }
   }
 
+  private applySettings(): void {
+    this.settings = loadSettings();
+    this.player.volume = this.settings.volume / VOLUME_STEPS;
+  }
+
+  /** Sink the pads and hand the screen to the settings, keeping the paused song as it is. */
+  private openOptions(): void {
+    const { container, lines, chart } = this.options;
+    this.phase = 'options';
+    this.clearing = true;
+    this.root.classList.add('cleared');
+    this.optionsScreen = new OptionsScreen({
+      container: this.root,
+      lines,
+      accent: chart.theme.accent,
+      onClose: () => void this.closeOptions(),
+    });
+  }
+
+  private async closeOptions(): Promise<void> {
+    this.optionsScreen = null;
+    this.applySettings();
+    this.phase = 'reopening';
+    if (await this.restoreField()) this.phase = 'paused';
+  }
+
+  /** Fan the gathered lines back into the field. False if the game was left meanwhile. */
+  private async restoreField(): Promise<boolean> {
+    await reopenField(this.options.lines, this.field);
+    if (this.abort.signal.aborted) return false;
+    // A resize can cut the animation short, so settle on the finished field
+    this.settleField();
+    this.clearing = false;
+    this.cleared = 0;
+    this.overlayAlpha = 0;
+    this.root.classList.remove('cleared');
+    return true;
+  }
+
   private choose(action: (typeof PAUSE_ACTIONS)[number]): void {
     if (action === 'resume') this.resumeGame();
     else if (action === 'retry') this.begin();
+    else if (action === 'options') this.openOptions();
     else if (action === 'songs') void this.exit();
   }
 
@@ -366,16 +406,7 @@ export class RhythmGame {
     this.phase = 'reopening';
     this.results?.remove();
     this.results = null;
-    const { lines } = this.options;
-    await reopenField(lines, this.field);
-    if (this.abort.signal.aborted) return;
-    // A resize can cut the animation short, so settle on the finished field
-    this.settleField();
-    this.clearing = false;
-    this.cleared = 0;
-    this.overlayAlpha = 0;
-    this.root.classList.remove('cleared');
-    this.begin();
+    if (await this.restoreField()) this.begin();
   }
 
   private settleField(): void {
@@ -386,7 +417,7 @@ export class RhythmGame {
 
   /** Song position as judged and drawn, after the player's calibration. */
   private songTime(performanceTime: number): number {
-    return this.player.timeAt(performanceTime) - this.offsetMs / 1000;
+    return this.player.timeAt(performanceTime) - this.settings.offsetMs / 1000;
   }
 
   private press(lane: number, timestamp: number): void {
@@ -580,22 +611,10 @@ export class RhythmGame {
     });
   }
 
-  private showOffset(): void {
-    this.hud.offset.textContent = `Offset ${this.offsetMs} ms  ( [ and ] to adjust )`;
-  }
-
-  private adjustOffset(delta: number): void {
-    this.offsetMs += delta;
-    try {
-      localStorage.setItem(OFFSET_KEY, String(this.offsetMs));
-    } catch {
-      // Storage can be unavailable; the offset still applies to this visit
-    }
-    this.showOffset();
-  }
-
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // The settings screen takes everything, repeats included
+    if (this.phase === 'options') return this.optionsScreen!.key(event);
     const lane = LANE_CODES.indexOf(event.code);
     if (lane !== -1) this.keysDown.add(lane);
     if (event.repeat) return;
@@ -617,8 +636,6 @@ export class RhythmGame {
       return this.skipOutro();
     }
     if (this.phase === 'reopening') return;
-    if (event.code === 'BracketLeft') return this.adjustOffset(-OFFSET_STEP_MS);
-    if (event.code === 'BracketRight') return this.adjustOffset(OFFSET_STEP_MS);
     if (lane === -1 || !this.ready) return;
     event.preventDefault();
     this.press(lane, event.timeStamp);
@@ -744,7 +761,8 @@ export class RhythmGame {
     // Lights are drawn later so they show on top of hold tails
     lines.render({ lights: false });
 
-    const paused = this.phase === 'paused';
+    // Also covers the settings, opened from the pause
+    const paused = this.playing && this.phase !== 'play';
     const time = !this.playing ? 0 : paused ? this.pausedAt : this.songTime(performance.now());
     if (this.countTo !== null && time >= this.countTo) this.countTo = null;
     if (this.playing && !paused) {
@@ -852,7 +870,7 @@ export class RhythmGame {
   }
 
   private draw(time: number, frame: number, height: number): void {
-    const paused = this.phase === 'paused';
+    const paused = this.playing && this.phase !== 'play';
     this.pause.update(frame, paused);
     // Effects hold still while paused; the pads keep moving
     const dt = paused ? 0 : frame;
@@ -862,7 +880,7 @@ export class RhythmGame {
       this.score.set(this.judge.score - this.streaks.pending);
       this.score.pop(streak.color, streak.strength);
     }
-    const approach = this.options.lines.tilt === 0 ? VIEW.approach.flat : VIEW.approach.tilted;
+    const approach = (this.options.lines.tilt === 0 ? VIEW.approach.flat : VIEW.approach.tilted) / this.settings.speed;
     // Everything that could be on screen, without walking the whole song
     const notes = this.playing ? this.judge.near(time, approach) : [];
     const activeHolds = notes.filter((note) => note.hold?.state === 'holding' && !note.hold.resume);
@@ -1055,13 +1073,5 @@ export class RhythmGame {
       this.streaks.draw(ctx, belowPad, end, clearX, unit, this.overlayAlpha);
     }
     ctx.globalAlpha = 1;
-  }
-}
-
-function readOffset(): number {
-  try {
-    return Number(localStorage.getItem(OFFSET_KEY)) || 0;
-  } catch {
-    return 0;
   }
 }

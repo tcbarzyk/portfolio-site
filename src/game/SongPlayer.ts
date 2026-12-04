@@ -10,8 +10,15 @@ export class SongPlayer {
   private source: AudioBufferSourceNode | null = null;
   private gain: GainNode | null = null;
   private startAt = 0;
+  private level = 1;
 
   constructor(private readonly context: AudioContext) {}
+
+  /** 0 to 1. */
+  set volume(level: number) {
+    this.level = level;
+    this.gain?.gain.setValueAtTime(level, this.context.currentTime);
+  }
 
   async load(url: string): Promise<AudioBuffer> {
     const response = await fetch(url);
@@ -24,6 +31,7 @@ export class SongPlayer {
     this.stop();
     this.gain = this.context.createGain();
     this.gain.connect(this.context.destination);
+    this.gain.gain.value = this.level;
     this.source = this.context.createBufferSource();
     this.source.buffer = buffer;
     this.source.connect(this.gain);
@@ -31,7 +39,7 @@ export class SongPlayer {
     const when = this.context.currentTime + (from < 0 ? -from : RESUME_DELAY_SECONDS);
     if (offset > 0) {
       this.gain.gain.setValueAtTime(0, when);
-      this.gain.gain.linearRampToValueAtTime(1, when + RESUME_FADE_SECONDS);
+      this.gain.gain.linearRampToValueAtTime(this.level, when + RESUME_FADE_SECONDS);
     }
     this.startAt = when - offset;
     this.source.start(when, offset);
@@ -40,7 +48,7 @@ export class SongPlayer {
   stop(): void {
     if (!this.source || !this.gain) return;
     const end = this.context.currentTime + FADE_SECONDS;
-    this.gain.gain.setValueAtTime(1, this.context.currentTime);
+    this.gain.gain.setValueAtTime(this.level, this.context.currentTime);
     this.gain.gain.linearRampToValueAtTime(0, end);
     this.source.stop(end);
     this.source = null;
