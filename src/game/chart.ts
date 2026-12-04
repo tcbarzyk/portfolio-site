@@ -62,7 +62,9 @@ export function beatToSeconds(chart: Chart, beat: number): number {
 }
 
 export function notePower(chart: Chart, note: Note): number {
-  if (note.power !== undefined) return note.power;
+  if (note.power !== undefined) {
+    return note.power > 1 ? 1 + (note.power - 1) * EFFECTS.power.accentShare : note.power;
+  }
   if (!Number.isInteger(note.beat)) return EFFECTS.power.offBeat;
   return note.beat % chart.beatsPerBar === 0 ? EFFECTS.power.downbeat : EFFECTS.power.beat;
 }

@@ -2,7 +2,7 @@ import type { LineRenderer } from '../lines/LineRenderer';
 import { AutoPlayer } from './AutoPlayer';
 import { beatToSeconds, notePower, tempoMap, type Chart, type Theme } from './chart';
 import { ComboNumeral } from './ComboNumeral';
-import { byPower, COLOR, EFFECTS, HOLD, KIAI, LANE_SHADING, NUMERALS, PAUSE, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
+import { byPower, COLOR, EFFECTS, HOLD, KIAI, LANE_SHADING, MEASURE, NUMERALS, PAUSE, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
@@ -71,6 +71,10 @@ export class RhythmGame {
   /** Whether the song is in one, and how far its extra light has come up, 0 to 1. */
   private high = false;
   private highLight = 0;
+  /** Song seconds at which measures begin. */
+  private bars: number[] = [];
+  /** The mark of a new measure, from 1 as it begins down to 0. */
+  private barFlash = 0;
   /** The colors outside the high points. */
   private readonly calm: Theme;
   /** The last number of the count back in that was sounded. */
@@ -240,6 +244,7 @@ export class RhythmGame {
     this.highPoints = (chart.kiai ?? []).map(([from, to]) => [beatToSeconds(chart, from), beatToSeconds(chart, to)]);
     this.high = false;
     this.markHighPoints();
+    this.bars = tempoMap(chart).barTimes(beatToSeconds(chart, chart.endBeat), chart.beatsPerBar, MEASURE.minGap);
     this.bursts.clear();
     this.holds.clear();
     this.combo.reset();
@@ -691,7 +696,55 @@ export class RhythmGame {
     const seconds = 60 / tempo.bpmAt(beat);
     const step = comfortable(seconds, KIAI.pulsePace.min, KIAI.pulsePace.max) / seconds;
     const phase = Math.min(Math.max((beat - tempo.gridBeat(beat, step)) / step, 0), 1);
-    return (1 - phase) ** KIAI.pulseDecay;
+    // The beat opening a measure lands harder
+    const began = tempo.secondsAt(beat - phase * step);
+    const opens = this.bars.some((bar) => Math.abs(bar - began) < 0.05);
+    return (1 - phase) ** KIAI.pulseDecay * (opens ? 1 + MEASURE.strongBeat : 1);
+  }
+
+  /** How fresh the latest measure is at `time`, from 1 down to 0. */
+  private measureFlash(time: number): number {
+    if (!this.playing || this.phase !== 'play' || this.countTo !== null) return 0;
+    const latest = this.bars.findLast((bar) => bar <= time);
+    if (latest === undefined) return 0;
+    return Math.max(1 - (time - latest) / MEASURE.flash, 0) ** 2;
+  }
+
+  /** Faint lines across the lanes, travelling with the notes, one where each measure begins. */
+  private drawBars(time: number, approach: number, alongAt: (time: number) => number, opacity: number): void {
+    const { lines } = this.options;
+    const ctx = lines.overlayContext();
+    const { lanes, laneGap, unit } = this.field;
+    const { color, alpha, width } = MEASURE.line;
+    const farEnd = lines.farEnd();
+    ctx.save();
+    for (const bar of this.bars) {
+      if (bar < time - MEASURE.linger) continue;
+      if (bar > time + approach) break;
+      const along = alongAt(bar);
+      const left = lines.pointOnLine(lanes[0], along);
+      const right = lines.pointOnLine(lanes[lanes.length - 1], along);
+      // Reaching half a lane's gap beyond the outer lanes
+      const outward = (Math.sign(left.y - right.y) * laneGap) / 2;
+      const from = lines.toScreen({ x: left.x, y: left.y + outward });
+      const to = lines.toScreen({ x: right.x, y: right.y - outward });
+      // Eases in from the far end, and out once past the pads
+      const arriving = Math.min((along - farEnd) / ((this.hitAlong() - farEnd) * 0.25), 1);
+      const leaving = Math.min(1 - (time - bar) / MEASURE.linger, 1);
+      const boosted = Math.min(alpha * (1 + MEASURE.highLine.alpha * this.highLight), 1);
+      const strength = boosted * Math.max(Math.min(arriving, leaving), 0) * opacity;
+      const fade = ctx.createLinearGradient(from.x, 0, to.x, 0);
+      for (const [stop, share] of [[0, 0], [0.12, 1], [0.88, 1], [1, 0]]) {
+        fade.addColorStop(stop, `rgba(${color}, ${strength * share})`);
+      }
+      ctx.strokeStyle = fade;
+      ctx.lineWidth = width * (1 + MEASURE.highLine.width * this.highLight) * unit * from.scale;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /** Light the field up for the song's high points, with a ripple going in and out. */
@@ -706,9 +759,13 @@ export class RhythmGame {
     }
     const step = dt / KIAI.fade;
     this.highLight = this.high ? Math.min(this.highLight + step, 1) : Math.max(this.highLight - step, 0);
-    // With the light out there is nothing to update; with it on, the pulse keeps moving
-    if (this.highLight === 0 && before === 0) return;
+    const flashed = this.barFlash;
+    this.barFlash = this.measureFlash(time);
+    // With the light and the flash both out, there is nothing to update
+    if (this.highLight === 0 && before === 0 && this.barFlash === 0 && flashed === 0) return;
     const light = this.surge;
+    // High points mark measures with their own pulse instead
+    const flash = this.barFlash * (1 - this.highLight);
     const { lines, chart } = this.options;
     const palette = lines.palette;
     if (!palette) return;
@@ -721,7 +778,7 @@ export class RhythmGame {
       horizon: {
         ...palette.horizon,
         color: blend(this.calm.accent, chart.theme.accent, this.highLight),
-        alpha: COLOR.horizon.alpha * (1 + KIAI.horizon * light),
+        alpha: COLOR.horizon.alpha * (1 + KIAI.horizon * light + MEASURE.haze * flash),
       },
       laneWidth: 1 + KIAI.thicken * light,
       wash: {
@@ -1074,6 +1131,11 @@ export class RhythmGame {
     lines.overlayContext();
     this.pause.drawVeil(ctx, this.size.width, height);
 
+    if (this.playing) {
+      this.drawBars(time, approach, alongAt, this.overlayAlpha * (1 - (1 - PAUSE.dimmed) * this.pause.amount));
+      lines.overlayContext();
+    }
+
     this.drawPillars(ctx, height);
 
     /** The frozen notes fade back while paused. */
@@ -1142,7 +1204,9 @@ export class RhythmGame {
         ctx.globalAlpha = this.overlayAlpha;
         block(bar(lane, this.padAlong(), targetWidth, targetDepth), lift, shade(color, -0.7), shade(color, held ? -0.55 : -0.88));
         ctx.lineWidth = 2 * unit;
-        ctx.strokeStyle = held ? shade(color, 0.4) : `rgba(${color}, ${empty ? 0.2 : paused ? 0.5 : 0.7})`;
+        const flash = paused ? 0 : this.barFlash * (1 - this.highLight);
+        const outline = blend(color, '255, 255, 255', MEASURE.pads * flash);
+        ctx.strokeStyle = held ? shade(color, 0.4) : `rgba(${outline}, ${empty ? 0.2 : paused ? 0.5 : 0.7 + 0.3 * flash})`;
         ctx.stroke();
         ctx.fillStyle = held ? '#ffffff' : `rgb(${color})`;
         const labelY = y - lift + unit + this.padAlong() - hitAlong;

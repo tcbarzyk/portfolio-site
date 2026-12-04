@@ -16,6 +16,11 @@ export const EFFECTS = {
     /** Notes a map's maker accented go past the usual full strength. */
     clap: 1.35,
     finish: 1.65,
+    /**
+     * Share of an accent's strength above 1 that shows. Applied in play, so it
+     * reaches songs already imported.
+     */
+    accentShare: 0.65,
   },
 
   /** Sideways vibration of the struck line. */
@@ -273,10 +278,29 @@ export const SFX = {
 
 export type HitSound = keyof typeof SFX.hits;
 
+/** Marking where each measure begins. */
+export const MEASURE = {
+  /** The line that travels down the field: its color, strength and thickness in pixels. */
+  line: { color: '205, 210, 222', alpha: 0.26, width: 1.8 },
+  /** Shares added to the line's strength and thickness in high points, to hold up against their light. */
+  highLine: { alpha: 1, width: 0.45 },
+  /** Seconds the line takes to fade once it has crossed the pads. */
+  linger: 0.18,
+  /** Seconds the haze and the pad outlines take to settle after a measure begins. */
+  flash: 0.4,
+  /** Added to the haze, as a share of it, and how far the pad outlines go toward white. */
+  haze: 0.22,
+  pads: 0.3,
+  /** Share added to a high point's beat pulse when it opens a measure. */
+  strongBeat: 0.5,
+  /** Measures closer together than this, in seconds, aren't all marked. */
+  minGap: 0.4,
+};
+
 /** How a song's high points look. */
 export const KIAI = {
   /** Scales the whole effect. */
-  strength: 0.8,
+  strength: 0.64,
   /**
    * In a song with high points, colors brighter than this (0 to 255) are darkened
    * to it the rest of the time, so the high points stand apart.
@@ -287,9 +311,9 @@ export const KIAI = {
   /** Added to the lane lines' brightness and the haze at the far end, as shares of each. */
   lanes: 1.45,
   /** Added to the lane lines' brightness again on each beat. */
-  lanePulse: 0.4,
+  lanePulse: 0.5,
   /** Added to the brightness and height of the pillars over struck pads, as shares of each. */
-  pillar: { alpha: 0.5, height: 0.15 },
+  pillar: { alpha: 0.63, height: 0.19 },
   /**
    * What lifts the notes off the brighter lanes: how much further their tops go
    * toward white, a glow around them in pixels, and extra solidity for hold tails.
@@ -301,13 +325,13 @@ export const KIAI = {
   thicken: 0.45,
   horizon: 0.6,
   /** The ripple across the field going in, and its strength coming out. */
-  ripple: { alpha: 0.45, width: 5, duration: 0.85, amplitude: 9, delay: 0.028, falloff: 0.96 },
+  ripple: { alpha: 0.56, width: 5, duration: 0.85, amplitude: 11, delay: 0.028, falloff: 0.96 },
   leaving: 0.5,
   /**
    * The lines away from the lanes: how far they take on the color of the nearest
    * lane, and the share they brighten by, steadily and again on each beat.
    */
-  wash: { amount: 1, lift: 1.5, pulse: 2.2 },
+  wash: { amount: 1, lift: 1.5, pulse: 2.75 },
   /** Shortest and longest time between pulses, in seconds. They fall on halved or doubled beats to fit. */
   pulsePace: { min: 0.35, max: 0.75 },
   /** How sharply a pulse dies away; higher is snappier. */

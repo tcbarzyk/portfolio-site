@@ -77,7 +77,7 @@ export function parseOsu(text: string): OsuMap {
   for (const [i, point] of points.entries()) {
     const last = tempo.at(-1);
     const beat = last ? last.beat + (point.time - points[i - 1].time) / points[i - 1].beatLength : 0;
-    tempo.push({ beat, bpm: 60000 / point.beatLength });
+    tempo.push({ beat, bpm: 60000 / point.beatLength, beatsPerBar: point.meter });
   }
   const offset = points[0].time / 1000;
   const map = new TempoMap(offset, tempo);

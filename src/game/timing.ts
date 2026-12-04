@@ -2,6 +2,8 @@ export interface TempoChange {
   /** The beat this tempo takes over from. */
   beat: number;
   bpm: number;
+  /** Beats to a measure from here on, if the song's usual number doesn't apply. */
+  beatsPerBar?: number;
 }
 
 /** Converts between beats and seconds into the audio, across any number of tempo changes. */
@@ -64,6 +66,29 @@ export class TempoMap {
     });
     if (spent.size === 0) return this.bpmAt(this.beatAt(from));
     return [...spent].reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
+  }
+
+  /**
+   * The seconds at which measures begin, from the start of the audio until
+   * `until`. A new tempo starts a new measure. Those closer than `minGap` seconds
+   * to the one before are left out, unless a new tempo starts them, when they
+   * take its place.
+   */
+  barTimes(until: number, usual: number, minGap: number): number[] {
+    const bars: number[] = [];
+    this.changes.forEach(({ beat, beatsPerBar }, i) => {
+      const length = Math.max(beatsPerBar ?? usual, 1);
+      const next = this.changes[i + 1]?.beat ?? Infinity;
+      // The first tempo's measures also run back to the start of the audio
+      const first = i === 0 ? Math.ceil(this.beatAt(0) / length - 1e-6) * length : beat;
+      for (let at = first; at < next - 1e-6; at += length) {
+        const seconds = this.secondsAt(at);
+        if (seconds > until) break;
+        if (bars.length === 0 || seconds - bars[bars.length - 1] >= minGap) bars.push(seconds);
+        else if (i > 0 && at === first) bars[bars.length - 1] = seconds;
+      }
+    });
+    return bars;
   }
 
   private atBeat(beat: number): number {
