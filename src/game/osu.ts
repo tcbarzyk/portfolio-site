@@ -41,6 +41,8 @@ export interface OsuMap {
   preview: number | null;
   /** High points, each from one beat to another. */
   kiai: [number, number][];
+  /** The breaks the map lists, each from one beat to another. */
+  breaks: [number, number][];
   beatsPerBar: number;
   offset: number;
   tempo: TempoChange[];
@@ -121,6 +123,10 @@ export function parseOsu(text: string): OsuMap {
       map.beatAt(from / 1000),
       map.beatAt(to / 1000),
     ]),
+    breaks: breakPeriods(sections.get('Events')).map(([from, to]): [number, number] => [
+      map.beatAt(from / 1000),
+      map.beatAt(to / 1000),
+    ]),
     beatsPerBar: points[0].meter,
     offset,
     tempo,
@@ -198,6 +204,16 @@ function background(lines: string[] = []): string | null {
     if (match) return (match[1] ?? match[2]).trim();
   }
   return null;
+}
+
+/** Break periods named among a map's events, in milliseconds. */
+function breakPeriods(lines: string[] = []): [number, number][] {
+  return lines.flatMap((line): [number, number][] => {
+    const [kind, from, to] = line.split(',').map((value) => value.trim());
+    if (kind !== '2' && kind !== 'Break') return [];
+    const period: [number, number] = [Number(from), Number(to)];
+    return period.every(Number.isFinite) && period[1] > period[0] ? [period] : [];
+  });
 }
 
 /** Notes in time order, with times in milliseconds. */

@@ -1,12 +1,14 @@
 import type { LineRenderer } from '../lines/LineRenderer';
 import { beatError, suggestedOffset } from './calibration';
 import { OPTIONS, VIEW } from './effectsConfig';
+import { escapeHtml } from './html';
+import { assignable, DEFAULT_KEYS, keyNames, laneKey, loadKeys, saveKeys, type LaneKey } from './keys';
 import { HIT_ANCHOR, gutter } from './transitions';
 import { clampSetting, HIT_SOUNDS, LIMITS, loadSettings, saveSetting, VOLUME_STEPS, type Settings } from './settings';
 import { sfx } from './sfx';
 import { SongPlayer } from './SongPlayer';
 
-type Row = keyof Settings | 'calibrate' | 'back';
+type Row = keyof Settings | 'keys' | 'calibrate' | 'back';
 
 const ROWS: { id: Row; label: string }[] = [
   { id: 'offsetMs', label: 'offset' },
@@ -14,6 +16,7 @@ const ROWS: { id: Row; label: string }[] = [
   { id: 'volume', label: 'music' },
   { id: 'sfxVolume', label: 'effects' },
   { id: 'hitSound', label: 'hit sound' },
+  { id: 'keys', label: 'keys' },
   { id: 'calibrate', label: 'calibrate offset' },
   { id: 'back', label: '[esc] back' },
 ];
@@ -57,6 +60,9 @@ export class OptionsScreen {
   private readonly settings = loadSettings();
   private selected = 0;
   private calibration: Calibration | null = null;
+  private keys = loadKeys();
+  /** The keys picked so far while new ones are being chosen. */
+  private binding: LaneKey[] | null = null;
   private frameId = 0;
   /** Rows printed so far; the preview arrives with the first. */
   private printed = 0;
@@ -121,6 +127,7 @@ export class OptionsScreen {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
     if (this.calibration) return this.calibrationKey(event);
+    if (this.binding) return this.bindingKey(event);
     const { code } = event;
     // The first press only finishes the printing, unless it is to leave
     if (this.printing && code !== 'Escape') return this.skip();
@@ -170,7 +177,7 @@ export class OptionsScreen {
 
   private change(direction: number): void {
     const { id } = ROWS[this.selected];
-    if (id === 'calibrate' || id === 'back') return;
+    if (id === 'keys' || id === 'calibrate' || id === 'back') return;
     this.set(id, this.settings[id] + direction * LIMITS[id].step);
     // Each volume is heard at its new level
     if (id === 'volume') return this.beep();
@@ -188,7 +195,11 @@ export class OptionsScreen {
   private activate(): void {
     const { id } = ROWS[this.selected];
     if (id === 'back') this.close();
-    else if (id === 'calibrate') {
+    else if (id === 'keys') {
+      sfx.play('confirm');
+      this.binding = [];
+      this.showBinding();
+    } else if (id === 'calibrate') {
       sfx.play('confirm');
       void this.startCalibration();
     }
@@ -197,6 +208,12 @@ export class OptionsScreen {
   private render(): void {
     this.root.querySelector('.config-rows')!.innerHTML = ROWS.map(({ id, label }, i) => {
       const classes = `config-row${i === this.selected ? ' selected' : ''}${i < this.printed ? '' : ' pending'}`;
+      if (id === 'keys') {
+        return `<div class="${classes}" data-row="${i}">
+          <span class="config-label">${`${label} `.padEnd(LABEL_WIDTH, '.')}</span>
+          <button type="button" class="config-value config-keys" data-activate aria-label="Change keys">${escapeHtml(keyNames(this.keys))}</button>
+        </div>`;
+      }
       if (id === 'calibrate' || id === 'back') {
         return `<div class="${classes}" data-row="${i}"><button type="button" data-activate>${label}</button></div>`;
       }
@@ -226,6 +243,12 @@ export class OptionsScreen {
       else this.tap(event.timeStamp);
       return;
     }
+    if (this.binding) {
+      const action = target.closest<HTMLElement>('[data-binding]')?.dataset.binding;
+      if (action === 'reset') this.finishBinding(DEFAULT_KEYS);
+      else if (action === 'cancel') this.finishBinding(null);
+      return;
+    }
     if (this.printing) return this.skip();
     const row = target.closest<HTMLElement>('[data-row]');
     if (!row) return;
@@ -234,6 +257,57 @@ export class OptionsScreen {
     if (step) this.change(Number(step.dataset.step));
     else if (target.closest('[data-activate]')) this.activate();
   };
+
+  private bindingKey(event: KeyboardEvent): void {
+    if (event.repeat) return;
+    const { code } = event;
+    if (code === 'Escape') return this.finishBinding(null);
+    if (code === 'Backspace' || code === 'Delete') return this.finishBinding(DEFAULT_KEYS);
+    if (!assignable(code)) return this.showBinding('that key is already spoken for');
+    const taken = this.binding!.findIndex((key) => key.code === code);
+    if (taken !== -1) return this.showBinding(`lane ${taken + 1} has that key`);
+    this.binding!.push(laneKey(event));
+    if (this.binding!.length === DEFAULT_KEYS.length) return this.finishBinding(this.binding);
+    sfx.play('move');
+    this.showBinding();
+  }
+
+  private showBinding(note = ''): void {
+    const chosen = this.binding!;
+    const lanes = DEFAULT_KEYS.map((_, lane) => chosen[lane]?.label ?? '_').join(' ');
+    this.showPanel(`
+      <p>press the key for lane ${chosen.length + 1}, from the left</p>
+      <p>keys ... <em>${escapeHtml(lanes)}</em></p>
+      <p role="status">${note || '&nbsp;'}</p>
+      <p class="config-choices">
+        <button type="button" data-binding="reset">[del] use ${keyNames(DEFAULT_KEYS).toLowerCase()}</button>
+        <button type="button" data-binding="cancel">[esc] cancel</button>
+      </p>`);
+  }
+
+  /** Leave the key picker, keeping `keys` if any were settled on. */
+  private finishBinding(keys: LaneKey[] | null): void {
+    this.binding = null;
+    this.hidePanel();
+    sfx.play(keys ? 'confirm' : 'back');
+    if (!keys) return;
+    this.keys = keys;
+    saveKeys(keys);
+    this.render();
+  }
+
+  /** Stand a panel where the rows are. */
+  private showPanel(html: string): void {
+    const panel = this.root.querySelector<HTMLElement>('.config-calibration')!;
+    this.root.classList.add('calibrating');
+    panel.hidden = false;
+    panel.innerHTML = html;
+  }
+
+  private hidePanel(): void {
+    this.root.classList.remove('calibrating');
+    this.root.querySelector<HTMLElement>('.config-calibration')!.hidden = true;
+  }
 
   /** A short tone at the chosen volume, to judge it by. */
   private beep(): void {
@@ -295,33 +369,29 @@ export class OptionsScreen {
   }
 
   private showCalibration(note?: string): void {
-    const panel = this.root.querySelector<HTMLElement>('.config-calibration')!;
     const { errors, result } = this.calibration!;
     const { taps } = OPTIONS.calibration;
-    this.root.classList.add('calibrating');
-    panel.hidden = false;
     if (result !== null) {
       const value = clampSetting('offsetMs', result);
-      panel.innerHTML = `
+      this.showPanel(`
         <p>suggested offset ... <em>${value > 0 ? '+' : ''}${value}ms</em></p>
         <p>current offset ..... ${shown(this.settings, 'offsetMs')}</p>
         <p class="config-choices">
           <button type="button" data-calibration="accept">[enter] accept</button>
           <button type="button" data-calibration="discard">[esc] discard</button>
-        </p>`;
+        </p>`);
       return;
     }
-    panel.innerHTML = `
+    this.showPanel(`
       <p>tap any key on each click you hear</p>
       <p>${note ?? `taps ... [${'|'.repeat(errors.length)}${'.'.repeat(taps - errors.length)}]`}</p>
-      <p class="config-choices"><button type="button" data-calibration="discard">[esc] cancel</button></p>`;
+      <p class="config-choices"><button type="button" data-calibration="discard">[esc] cancel</button></p>`);
   }
 
   private finishCalibration(accept: boolean): void {
     const result = this.calibration?.result;
     this.endCalibration();
-    this.root.classList.remove('calibrating');
-    this.root.querySelector<HTMLElement>('.config-calibration')!.hidden = true;
+    this.hidePanel();
     sfx.play(accept && result != null ? 'confirm' : 'back');
     if (accept && result != null) this.set('offsetMs', result);
   }

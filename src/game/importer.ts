@@ -76,6 +76,7 @@ export function toSong(
     mapper: map.mapper,
     preview: map.preview !== null && map.preview < duration ? map.preview : duration * PREVIEW_AT,
     kiai: map.kiai,
+    breaks: map.breaks,
     difficulty: rate(map, tempo),
     beatsPerBar: map.beatsPerBar,
     offset: map.offset,

@@ -6,11 +6,14 @@ import { byPower, COLOR, EFFECTS, HOLD, KIAI, LANE_SHADING, MEASURE, MODIFIERS, 
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
+import { InputLog } from './inputLog';
+import { keyNames, loadKeys } from './keys';
 import { HIT_WINDOWS, Judge, type Grade, type TimedNote } from './judge';
 import { flags, loadMods, modded, multiplier, songRate, tags } from './mods';
 import { OptionsScreen } from './OptionsScreen';
 import { blend, subdued } from './palette';
 import { PauseOverlay } from './PauseOverlay';
+import { findRests, RestTimer, timerAt, type Rest } from './rest';
 import { summarize, type Results } from './results';
 import { ResultsScreen, type ResultsOptions } from './ResultsScreen';
 import { raisedPolygon, roundedPolygon, shade } from './shapes';
@@ -25,8 +28,6 @@ import { comfortable } from './timing';
 import { enterField, fieldLayout, gutter, HIT_ANCHOR, leaveField, reopenField, type Field } from './transitions';
 import './game.css';
 
-const LANE_CODES = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
-const LANE_LABELS = ['D', 'F', 'J', 'K'];
 /** What each pad does while paused. */
 const PAUSE_ACTIONS = ['songs', 'options', 'retry', 'resume'] as const;
 const OVERLAY_FADE_SECONDS = 0.35;
@@ -64,6 +65,9 @@ export class RhythmGame {
   private phase: 'play' | 'paused' | 'options' | 'outro' | 'results' | 'reopening' = 'play';
   private optionsScreen: OptionsScreen | null = null;
   private settings = loadSettings();
+  private keys = loadKeys();
+  /** The pause choice waiting to be picked a second time, as it would throw the run away. */
+  private confirming: 'songs' | 'retry' | null = null;
   private readonly pause = new PauseOverlay();
   /** Song position where the last pause stopped. */
   private pausedAt = 0;
@@ -72,6 +76,8 @@ export class RhythmGame {
   /** Whether the song is in one, and how far its extra light has come up, 0 to 1. */
   private high = false;
   private highLight = 0;
+  private rests: Rest[] = [];
+  private readonly restTimer = new RestTimer();
   /** Song seconds at which measures begin. */
   private bars: number[] = [];
   /** The mark of a new measure, from 1 as it begins down to 0. */
@@ -114,13 +120,14 @@ export class RhythmGame {
   private readonly streaks = new ScoreStreaks();
   /** Where streaks land, or null when there's no room for the score beside the lanes. */
   private scoreAnchor: { x: number; y: number } | null = null;
-  private readonly pads = LANE_CODES.map(() => new PadSpring());
+  private readonly pads = this.keys.map(() => new PadSpring());
   /** While true the game plays itself and ignores the player's lane input. */
   private readonly auto: boolean;
   private readonly mods = loadMods();
   /** The chart is the one the mods make of the song. */
   private readonly options: RhythmGameOptions;
   private readonly autoPlayer = new AutoPlayer();
+  private readonly inputs = new InputLog();
 
   constructor(options: RhythmGameOptions) {
     this.options = { ...options, chart: modded(options.chart, this.mods) };
@@ -171,6 +178,8 @@ export class RhythmGame {
     window.addEventListener('resize', this.onResize, { signal });
     // Key releases are not delivered once the window loses focus
     window.addEventListener('blur', this.onBlur, { signal });
+    window.addEventListener('focus', () => this.inputs.note('window focused', true), { signal });
+    document.addEventListener('visibilitychange', () => this.inputs.note(`page ${document.visibilityState}`, true), { signal });
     window.addEventListener('pointerup', this.onPointerUp, { signal });
     window.addEventListener('pointercancel', this.onPointerUp, { signal });
     this.root.addEventListener('pointerdown', this.onPointerDown, { signal });
@@ -248,6 +257,10 @@ export class RhythmGame {
       })
       .sort((a, b) => a.time - b.time);
     this.judge = new Judge(notes, multiplier(this.mods));
+    this.rests = findRests(
+      notes,
+      chart.breaks?.map(([from, to]): [number, number] => [beatToSeconds(chart, from), beatToSeconds(chart, to)]),
+    );
     // Holds tick the score up in small steps; only a good part of a note's worth is rolled
     this.score.rollFrom = (SCORING.accuracy / Math.max(notes.length, 1)) * 0.25;
     this.flowLevel = 1;
@@ -259,10 +272,12 @@ export class RhythmGame {
     this.combo.reset();
     this.streaks.clear();
     this.resetAuto();
+    this.inputs.clear();
     this.hud.progress.style.transform = 'scaleX(0)';
     this.options.lines.ripples.clear();
     this.playing = true;
     this.phase = 'play';
+    this.confirming = null;
     this.countTo = null;
     this.counted = 0;
     this.pausedAt = 0;
@@ -292,6 +307,7 @@ export class RhythmGame {
     // Pausing again during the count back in keeps the original stopping point
     this.pausedAt = this.countTo === null ? now : Math.max(now, this.pausedAt);
     this.countTo = null;
+    this.confirming = null;
     this.phase = 'paused';
     this.player.stop();
     sfx.play('pause');
@@ -324,7 +340,7 @@ export class RhythmGame {
     const from = this.countTo - PAUSE.rewindBeats * this.countPace;
     this.player.play(this.buffer, from + this.settings.offsetMs / 1000);
     // Keys already down pick their holds straight back up
-    const down = this.auto ? LANE_CODES.map((_, lane) => lane) : [...this.keysDown];
+    const down = this.auto ? this.keys.map((_, lane) => lane) : [...this.keysDown];
     for (const lane of down) {
       if (this.judge.regrab(lane)) this.held.add(lane);
     }
@@ -332,6 +348,7 @@ export class RhythmGame {
 
   private applySettings(): void {
     this.settings = loadSettings();
+    this.keys = loadKeys();
     this.player.volume = this.settings.volume / VOLUME_STEPS;
   }
 
@@ -352,6 +369,8 @@ export class RhythmGame {
   private async closeOptions(): Promise<void> {
     this.optionsScreen = null;
     this.applySettings();
+    // The lanes may have new keys, and releases went unmatched meanwhile
+    this.keysDown.clear();
     this.phase = 'reopening';
     if (await this.restoreField()) this.phase = 'paused';
   }
@@ -370,6 +389,11 @@ export class RhythmGame {
   }
 
   private choose(action: (typeof PAUSE_ACTIONS)[number]): void {
+    if ((action === 'songs' || action === 'retry') && this.confirming !== action) {
+      this.confirming = action;
+      return sfx.play('move');
+    }
+    this.confirming = null;
     sfx.play(action === 'songs' ? 'back' : 'confirm');
     if (action === 'resume') this.resumeGame();
     else if (action === 'retry') this.begin();
@@ -488,6 +512,7 @@ export class RhythmGame {
     if (!this.playing || this.judge.regrab(lane)) return;
     const before = this.judge.score;
     const hit = this.judge.press(lane, time);
+    this.inputs.note(`lane ${lane}: ${hit ? `${hit.grade} ${Math.round(hit.error * 1000)}ms` : 'no note in reach'}`);
     if (!hit) return;
     this.react(hit.note, hit.grade, this.judge.score - before);
     sfx.play(hit.grade);
@@ -505,6 +530,7 @@ export class RhythmGame {
     if (note.hold!.state === 'completed') {
       this.finishHold(note);
     } else {
+      this.inputs.miss(`lane ${lane}: hold released early`);
       this.dimLane(lane);
       sfx.play('miss');
       this.showGrade('miss', 'released early');
@@ -513,8 +539,20 @@ export class RhythmGame {
     if (note.hold!.state === 'dropped' && this.mods.has('suddenDeath')) this.finish(true);
   }
 
+  /** Put the record of this run's input on the clipboard, and in the console. */
+  private async copyInputLog(): Promise<void> {
+    const report = this.inputs.report();
+    console.info(report);
+    const copied = await navigator.clipboard.writeText(report).then(
+      () => true,
+      () => false,
+    );
+    this.showGrade('good', copied ? 'input log copied' : 'input log is in the console');
+  }
+
   /** Key releases are not delivered to a window without focus, so let go of everything. */
   private onBlur = (): void => {
+    this.inputs.note('window lost focus', true);
     this.keysDown.clear();
     this.releaseAll();
   };
@@ -677,7 +715,6 @@ export class RhythmGame {
 
   /** Send a ripple across the whole field from the middle. */
   private celebrate(): void {
-    sfx.play('milestone');
     this.ripple(TEXT.milestoneRipple);
   }
 
@@ -822,20 +859,28 @@ export class RhythmGame {
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'Backquote') return void this.copyInputLog();
+    this.inputs.key(event, this.ready ? this.phase : 'not ready');
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // The settings screen takes everything, repeats included
     if (this.phase === 'options') return this.optionsScreen!.key(event);
-    const lane = LANE_CODES.indexOf(event.code);
+    const lane = this.laneOf(event.code);
     if (lane !== -1) this.keysDown.add(lane);
     if (event.repeat) return;
     if (this.phase === 'paused') {
-      if (event.code === 'Escape' || event.code === 'KeyP' || event.code === 'Enter') {
+      // A lane given the P key keeps it
+      if (event.code === 'Escape' || event.code === 'Enter' || (event.code === 'KeyP' && lane === -1)) {
         event.preventDefault();
+        // Escape backs out of a waiting choice before it leaves the pause
+        if (event.code === 'Escape' && this.confirming) {
+          this.confirming = null;
+          return sfx.play('back');
+        }
         return this.resumeGame();
       }
       if (lane !== -1) return this.choose(PAUSE_ACTIONS[lane]);
     }
-    if (event.code === 'KeyP' && this.phase === 'play') return this.pauseGame();
+    if (event.code === 'KeyP' && lane === -1 && this.phase === 'play') return this.pauseGame();
     if (event.code === 'Escape') {
       if (this.canPause()) return this.pauseGame();
       return void this.exit();
@@ -852,11 +897,17 @@ export class RhythmGame {
   };
 
   private onKeyUp = (event: KeyboardEvent): void => {
-    const lane = LANE_CODES.indexOf(event.code);
+    this.inputs.key(event, this.phase);
+    const lane = this.laneOf(event.code);
     if (lane === -1) return;
     this.keysDown.delete(lane);
     this.release(lane, event.timeStamp);
   };
+
+  /** The lane a key plays, or -1. */
+  private laneOf(code: string): number {
+    return this.keys.findIndex((key) => key.code === code);
+  }
 
   /** Basic tap and click support: the nearest lane takes the press. */
   private onPointerDown = (event: PointerEvent): void => {
@@ -963,8 +1014,10 @@ export class RhythmGame {
   }
 
   private tick = (timestamp: number): void => {
-    const dt = this.lastTimestamp === null ? 0 : Math.min((timestamp - this.lastTimestamp) / 1000, 0.1);
+    const elapsed = this.lastTimestamp === null ? 0 : (timestamp - this.lastTimestamp) / 1000;
+    const dt = Math.min(elapsed, 0.1);
     this.lastTimestamp = timestamp;
+    if (this.playing && this.phase === 'play') this.inputs.frame(this.songTime(performance.now()), elapsed * 1000);
 
     const { lines, chart } = this.options;
     lines.update(dt);
@@ -991,6 +1044,8 @@ export class RhythmGame {
         );
       }
       const { missed, completed, dropped } = this.judge.update(time);
+      for (const note of missed) this.inputs.miss(`lane ${note.lane}: missed the note at ${note.time.toFixed(2)}s`);
+      for (const note of dropped) this.inputs.miss(`lane ${note.lane}: hold not picked up again`);
       if (missed.length > 0) this.showGrade('miss', 'miss');
       if (dropped.length > 0) this.showGrade('miss', 'released early');
       for (const note of [...missed, ...dropped]) this.dimLane(note.lane);
@@ -1027,7 +1082,7 @@ export class RhythmGame {
   private followSong(time: number): void {
     const { chart } = this.options;
     const untilFirst = beatToSeconds(chart, chart.notes[0].beat) - time;
-    this.hud.message.textContent = untilFirst > 0 && this.countTo === null ? 'Press D F J K as each note reaches its target\nKeep holding while a note has a tail' : '';
+    this.hud.message.textContent = untilFirst > 0 && this.countTo === null ? `Press ${keyNames(this.keys)} as each note reaches its target\nKeep holding while a note has a tail` : '';
     const end = beatToSeconds(chart, chart.endBeat);
     this.hud.progress.style.transform = `scaleX(${Math.min(Math.max(time / end, 0), 1)})`;
     if (time >= end) this.finish();
@@ -1250,33 +1305,41 @@ export class RhythmGame {
       this.pause.drawCount(ctx, count, this.size.width / 2, countY, unit, accent, view);
       lines.overlayContext();
     } else if (this.countTo === null) {
-      this.combo.draw(ctx, this.size.width / 2, countY, unit, accent, this.overlayAlpha * (1 - this.pause.amount), view);
+      // A break's timer stands where the combo does, which makes way for it
+      const rate = songRate(this.mods);
+      const timer = this.playing && !paused ? timerAt(this.rests, time, approach, rate) : null;
+      const resting = this.restTimer.presence(timer, time, rate);
+      const shown = this.overlayAlpha * (1 - this.pause.amount);
+      this.combo.draw(ctx, this.size.width / 2, countY, unit, accent, shown * (1 - resting), view);
+      if (timer) this.restTimer.draw(ctx, timer, time, rate, this.size.width / 2, countY, unit, accent, shown * resting, view);
+      lines.overlayContext();
     }
     const drawPads = () => {
       lanes.forEach((_, lane) => {
         const { x, y } = this.target(lane);
         const held = !paused && this.held.has(lane);
+        const armed = paused && this.confirming === PAUSE_ACTIONS[lane];
         const lift = padHeight(lane);
         const color = this.laneColor(lane);
         const empty = paused && !PAUSE_ACTIONS[lane];
         ctx.globalAlpha = this.overlayAlpha;
-        block(bar(lane, this.padAlong(), targetWidth, targetDepth), lift, shade(color, -0.7), shade(color, held ? -0.55 : -0.88));
+        block(bar(lane, this.padAlong(), targetWidth, targetDepth), lift, shade(color, -0.7), shade(color, held || armed ? -0.55 : -0.88));
         ctx.lineWidth = 2 * unit;
         const flash = paused ? 0 : this.barFlash * (1 - this.highLight);
         const outline = blend(color, '255, 255, 255', MEASURE.pads * flash);
-        ctx.strokeStyle = held ? shade(color, 0.4) : `rgba(${outline}, ${empty ? 0.2 : paused ? 0.5 : 0.7 + 0.3 * flash})`;
+        ctx.strokeStyle = held || armed ? shade(color, 0.4) : `rgba(${outline}, ${empty ? 0.2 : paused ? 0.5 : 0.7 + 0.3 * flash})`;
         ctx.stroke();
-        ctx.fillStyle = held ? '#ffffff' : `rgb(${color})`;
+        ctx.fillStyle = held || armed ? '#ffffff' : `rgb(${color})`;
         const labelY = y - lift + unit + this.padAlong() - hitAlong;
-        if (!paused) return ctx.fillText(LANE_LABELS[lane], x, labelY);
+        if (!paused) return ctx.fillText(this.keys[lane].label, x, labelY);
         if (empty) return;
         ctx.save();
         ctx.font = `700 ${Math.round(15 * unit)}px 'IBM Plex Sans', sans-serif`;
         ctx.letterSpacing = `${3 * unit}px`;
-        ctx.fillText(PAUSE_ACTIONS[lane].toUpperCase(), x, labelY);
+        ctx.fillText(armed ? 'CONFIRM?' : PAUSE_ACTIONS[lane].toUpperCase(), x, labelY);
         // The key moves under the pad
         ctx.globalAlpha = 0.6 * this.overlayAlpha;
-        ctx.fillText(LANE_LABELS[lane], x, y + targetDepth / 2 + 28 * unit);
+        ctx.fillText(this.keys[lane].label, x, y + targetDepth / 2 + 28 * unit);
         ctx.restore();
       });
     };

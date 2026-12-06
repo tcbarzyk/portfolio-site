@@ -48,6 +48,8 @@ export interface Chart {
   preview?: number;
   /** The high points, such as choruses, each from one beat to another. */
   kiai?: [number, number][];
+  /** The breaks the map lists, likewise. Without a list, long gaps between notes count as breaks. */
+  breaks?: [number, number][];
   /** True for songs the player added, which they can remove. */
   imported?: boolean;
 }

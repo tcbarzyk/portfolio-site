@@ -205,6 +205,22 @@ export const PAUSE = {
   count: { size: 220, alpha: 0.75 },
 };
 
+/**
+ * Breaks in a song. Times are in seconds as the player feels them, sizes in
+ * pixels at the reference window.
+ */
+export const REST = {
+  /** Without a map's own list of breaks, a gap between notes this long is one. */
+  gap: 5,
+  /** The shortest timer worth showing, and the time left clear before the next note appears. */
+  shortest: 2,
+  ready: 0.5,
+  fade: 0.4,
+  size: 130,
+  alpha: 0.6,
+  bar: { width: 240, height: 3, track: 0.14 },
+};
+
 /** A soft note with a little of its octave on top, like a mallet on wood. */
 function mallet(frequency: number, gain: number, length: number, at = 0) {
   return [
@@ -256,14 +272,6 @@ export const SFX = {
     break: [
       { wave: 'sine' as const, frequency: 80, attack: 0.015, length: 0.4, gain: 0.26 },
       { wave: 'noise' as const, frequency: 300, attack: 0.02, length: 0.25, gain: 0.2 },
-    ],
-    /** A deep drop under a wide, low chord and a swell of air, all landing together. */
-    milestone: [
-      { wave: 'sine' as const, frequency: 130, to: 45, length: 0.55, gain: 0.42 },
-      { wave: 'noise' as const, frequency: 2200, attack: 0.09, length: 0.6, gain: 0.16 },
-      { wave: 'triangle' as const, frequency: 130.81, attack: 0.012, length: 0.9, gain: 0.1 },
-      { wave: 'triangle' as const, frequency: 196, attack: 0.012, length: 0.9, gain: 0.08 },
-      ...mallet(523.25, 0.05, 0.8),
     ],
     /** An S rank. */
     fanfare: [
