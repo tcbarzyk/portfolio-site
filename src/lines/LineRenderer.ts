@@ -1,5 +1,6 @@
 import { blendWeights, lineOffset, pureWeights, type EffectWeights, type LineEffect } from './lineShapes';
 import { Ripples } from './Ripples';
+import { Reaction, RIDGE, ridgeAlpha, ridgeRest, ridgeWidth } from './ridges';
 import { Tween } from './tween';
 
 export interface LineRendererOptions {
@@ -75,6 +76,8 @@ export class LineRenderer {
   readonly numLines: number;
   /** Short-lived reactions drawn on top of the resting shape. */
   readonly ripples = new Ripples();
+  /** What the cursor and clicks are doing, which the home page's ridges follow. */
+  readonly reaction = new Reaction();
   private readonly defaultSpacing: number;
   private readonly ctx: CanvasRenderingContext2D;
 
@@ -183,8 +186,26 @@ export class LineRenderer {
 
     this.advancePose(dt);
     this.ripples.update(dt);
+    this.reaction.update(dt);
 
     this.time += dt * WAVE_SPEED * this.motion;
+  }
+
+  /**
+   * How much of the arrangement is the home page's ridges, 0 to 1. They are drawn
+   * level and flat, so anything turned or tilted is left as it was.
+   */
+  private ridgeAmount(): number {
+    const { angle, tilt } = this.pose;
+    return angle === 0 && tilt === 0 ? this.weights.wave : 0;
+  }
+
+  /** Where a line rests, from the middle of the field, easing between the usual spacing and the ridges. */
+  private restingY(lineIndex: number): number {
+    const usual = (lineIndex - this.pose.center) * this.pose.spacing;
+    const ridge = this.ridgeAmount();
+    if (ridge === 0) return usual;
+    return usual + (ridgeRest(lineIndex, this.numLines, this.height) - this.height / 2 - usual) * ridge;
   }
 
   /**
@@ -192,7 +213,7 @@ export class LineRenderer {
    * in the field's unrotated coordinates relative to the canvas center.
    */
   pointOnLine(lineIndex: number, along: number): { x: number; y: number } {
-    const restingY = (lineIndex - this.pose.center) * this.pose.spacing;
+    const restingY = this.restingY(lineIndex);
     const offset = lineOffset(
       {
         x: along + this.width / 2,
@@ -200,6 +221,9 @@ export class LineRenderer {
         lineIndex,
         numLines: this.numLines,
         time: this.time,
+        width: this.width,
+        height: this.height,
+        reaction: this.reaction,
       },
       this.weights,
     );
@@ -299,10 +323,19 @@ export class LineRenderer {
     ctx.clearRect(0, 0, width, height);
     this.drawHorizon();
 
+    const ridge = this.ridgeAmount();
     for (let i = 0; i < this.numLines; i++) {
-      const { rgb, alpha } = this.lineColor(i);
-      const width = this.scaled(LINE_WIDTH + this.extraWidth(i)) * this.thickening(i);
-      this.drawLine(i, rgb, alpha, width);
+      const color = this.lineColor(i);
+      const { rgb } = color;
+      let { alpha } = color;
+      let width = this.scaled(LINE_WIDTH + this.extraWidth(i)) * this.thickening(i);
+      if (ridge > 0) {
+        // Nearer ridges are brighter and thicker
+        const depth = i / (this.numLines - 1);
+        alpha += (ridgeAlpha(depth) - alpha) * ridge;
+        width += (ridgeWidth(depth, height) - width) * ridge;
+      }
+      this.drawLine(i, rgb, alpha, width, undefined, ridge);
       if (!this.ripples.isShaking(i)) continue;
       // The eye sees a fast string as a blur between its two extremes
       for (const side of [-1, 1]) {
@@ -378,6 +411,8 @@ export class LineRenderer {
     alpha: number,
     width: number,
     displace = this.ripples.sampler(lineIndex),
+    /** How much of the area under the line is filled in, hiding the lines behind it. */
+    occlude = 0,
   ): void {
     const { ctx } = this;
     const { tilt } = this.pose;
@@ -386,6 +421,17 @@ export class LineRenderer {
 
     if (tilt === 0) {
       this.enterField();
+      if (occlude > 0) {
+        ctx.beginPath();
+        ctx.moveTo(x[0], y[0]);
+        for (let i = 1; i < count; i++) ctx.lineTo(x[i], y[i]);
+        const bottom = this.height / 2 + 2;
+        ctx.lineTo(x[count - 1], bottom);
+        ctx.lineTo(x[0], bottom);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(${RIDGE.background}, ${occlude})`;
+        ctx.fill();
+      }
       ctx.beginPath();
       ctx.moveTo(x[0], y[0]);
       for (let i = 1; i < count; i++) ctx.lineTo(x[i], y[i]);
@@ -418,7 +464,7 @@ export class LineRenderer {
     const { tilt } = this.pose;
     const half = this.halfLength();
     const from = Math.min(-half, this.farEnd());
-    const restingY = (lineIndex - this.pose.center) * this.pose.spacing;
+    const restingY = this.restingY(lineIndex);
     // A straight line stays straight in perspective, so its two ends describe it
     const straight = this.weights.straight === 1 && !displace;
     const wave = {
@@ -427,6 +473,9 @@ export class LineRenderer {
       lineIndex,
       numLines: this.numLines,
       time: this.time,
+      width: this.width,
+      height: this.height,
+      reaction: this.reaction,
     };
     const field = { x: 0, y: 0 };
     let count = 0;

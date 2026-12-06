@@ -106,6 +106,19 @@
     }
   });
 
+  // The lines respond to the cursor and to clicks on the open background
+  const bounds = () => canvas.getBoundingClientRect();
+  heroContainer.addEventListener('pointermove', (event) => {
+    const { left, top } = bounds();
+    lines.reaction.move(event.clientX - left, event.clientY - top);
+  });
+  heroContainer.addEventListener('pointerleave', () => lines.reaction.leave());
+  heroContainer.addEventListener('pointerdown', (event) => {
+    if ((event.target as HTMLElement).closest('button, a, .content-panel')) return;
+    const { left, top } = bounds();
+    lines.reaction.pulse(event.clientX - left, event.clientY - top);
+  });
+
   window.addEventListener('resize', () => lines.resize());
   lines.start();
 </script>

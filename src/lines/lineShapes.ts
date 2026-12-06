@@ -1,4 +1,5 @@
 import { noise } from '../utils/perlinNoise';
+import { ridgeOffset, type Reaction } from './ridges';
 
 export const LINE_EFFECTS = ['wave', 'straight', 'split', 'twist', 'converge'] as const;
 
@@ -15,6 +16,10 @@ export interface LinePoint {
   lineIndex: number;
   numLines: number;
   time: number;
+  /** The canvas size, and what the cursor is doing, for the shapes that react to them. */
+  width?: number;
+  height?: number;
+  reaction?: Reaction;
 }
 
 /** Offset from the resting position that each effect produces, given the raw wave. */
@@ -53,11 +58,13 @@ export function blendWeights(from: EffectWeights, to: EffectWeights, t: number):
 export function lineOffset(point: LinePoint, weights: EffectWeights): number {
   // Fully straight lines don't need the noise at all
   if (weights.straight === 1) return 0;
-  const wave = noise(point.x, point.baseY, point.time, point.lineIndex);
+  // The other effects are built on the older noise; the wave alone no longer needs it
+  const wave = weights.wave === 1 ? 0 : noise(point.x, point.baseY, point.time, point.lineIndex);
   let offset = 0;
   for (const effect of LINE_EFFECTS) {
     if (weights[effect] !== 0) {
-      offset += effectOffsets[effect](wave, point) * weights[effect];
+      const shape = effect === 'wave' ? ridgeOffset(point) : effectOffsets[effect](wave, point);
+      offset += shape * weights[effect];
     }
   }
   return offset;
