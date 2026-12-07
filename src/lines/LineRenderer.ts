@@ -34,7 +34,17 @@ const LIGHT_MIN = 0.45;
  * this many times the usual light, and the far ones barely more than usual, as if the light
  * were raking across the landscape.
  */
-const LIGHT_HOME = 3.2;
+const LIGHT_HOME = 5.5;
+/**
+ * Relief shading on the home page, as if the light hung a little above the cursor: stretches of
+ * line that tilt toward it take more light and those that tilt away take less. This is how far
+ * it hangs above (px at 800 tall), and how strongly the slope changes the light.
+ */
+const LIGHT_HEIGHT = 130;
+const LIGHT_RELIEF = 2.6;
+/** The light is drawn in this many steps of brightness along a shaded line. */
+const LIGHT_STEPS = 7;
+const LIGHT_SHADE_MAX = 2.2;
 const LIGHT_RGB = '226, 234, 255';
 /** Crossing a thick line plucks it: how far it moves (px), and how close the cursor must come. */
 const PLUCK_AMPLITUDE = 1.2;
@@ -758,6 +768,10 @@ export class LineRenderer {
       return g;
     };
     this.enterField();
+    if (ridge > 0.02) {
+      this.strokeRelief(width, ridge, gradient);
+      return;
+    }
     ctx.beginPath();
     ctx.moveTo(x[0], y[0]);
     for (let i = 1; i < count; i++) ctx.lineTo(x[i], y[i]);
@@ -767,6 +781,63 @@ export class LineRenderer {
     ctx.lineWidth = Math.max(width, light.scale) * 1.5;
     ctx.strokeStyle = gradient(LIGHT_CORE);
     ctx.stroke();
+  }
+
+  private shade = new Float32Array(0);
+
+  /**
+   * The light on a line of hills. Each stretch of line is lit by how much it tilts toward the
+   * light (which hangs above the cursor): the side of a wave that faces the cursor catches it,
+   * the side that faces away stays dim, and crests close to the cursor shine. Stretches of
+   * about the same brightness are drawn together, so a line takes a handful of strokes.
+   */
+  private strokeRelief(width: number, ridge: number, gradient: (core: number) => CanvasGradient): void {
+    const light = this.light!;
+    const { ctx } = this;
+    const { x, y } = this.samples;
+    const count = this.sampleCount;
+    if (this.shade.length < count) this.shade = new Float32Array(count);
+    const shade = this.shade;
+    const height = LIGHT_HEIGHT * light.scale;
+    const reach = light.radius * light.radius * 1.3;
+    const span = 4;
+    for (let i = 0; i < count; i++) {
+      const dx = x[i] - light.x;
+      const dy = y[i] - light.y;
+      if (dx * dx + dy * dy > reach) {
+        shade[i] = -1;
+        continue;
+      }
+      const a = Math.max(i - span, 0);
+      const b = Math.min(i + span, count - 1);
+      const slope = (y[b] - y[a]) / Math.max(x[b] - x[a], 0.001);
+      const toward = -dx;
+      const flat = height / Math.hypot(toward, height);
+      const tilted = (slope * toward + height) / (Math.hypot(toward, height) * Math.hypot(slope, 1));
+      shade[i] = Math.min(Math.max(1 + LIGHT_RELIEF * ridge * (tilted - flat), 0), LIGHT_SHADE_MAX);
+    }
+    const lineWidth = Math.max(width, light.scale);
+    for (let step = 1; step < LIGHT_STEPS; step++) {
+      const level = (step / (LIGHT_STEPS - 1)) * LIGHT_SHADE_MAX;
+      const low = level - LIGHT_SHADE_MAX / (LIGHT_STEPS - 1) / 2;
+      const high = level + LIGHT_SHADE_MAX / (LIGHT_STEPS - 1) / 2;
+      ctx.beginPath();
+      let any = false;
+      for (let i = 0; i < count - 1; i++) {
+        const value = shade[i];
+        if (value < low || value >= high || shade[i + 1] < 0) continue;
+        ctx.moveTo(x[i], y[i]);
+        ctx.lineTo(x[i + 1], y[i + 1]);
+        any = true;
+      }
+      if (!any) continue;
+      ctx.lineWidth = lineWidth * 5;
+      ctx.strokeStyle = gradient(LIGHT_HALO * level);
+      ctx.stroke();
+      ctx.lineWidth = lineWidth * 1.5;
+      ctx.strokeStyle = gradient(LIGHT_CORE * level);
+      ctx.stroke();
+    }
   }
 
   private drawHorizon(): void {

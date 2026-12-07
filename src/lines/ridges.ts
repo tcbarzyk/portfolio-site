@@ -29,8 +29,12 @@ export const RIDGE = {
   /** Drift speed, in wave time per second of the lines' own clock. */
   speed: 1.6 / 0.6,
   /** What a moving cursor and a click do. */
-  push: 0.3,
-  ripple: 0.45,
+  push: 0,
+  ripple: 1.0,
+  /** The hill the cursor raises while it is over the page: its height in pixels at 800px high, and its half-widths along and across the lines. */
+  hill: 46,
+  hillAlong: 280,
+  hillAcross: 190,
   /** The page's background, which the ridges are filled with to hide those behind. */
   background: '30, 34, 42',
 };
@@ -89,7 +93,12 @@ export class Reaction {
     this.smoothY += (this.y - this.smoothY) * (1 - Math.exp(-dt * 12));
     this.strength += ((this.active ? 1 : 0) - this.strength) * (1 - Math.exp(-dt * 5));
     for (const ripple of this.ripples) ripple.age += dt;
-    while (this.ripples.length && this.ripples[0].age > 4) this.ripples.shift();
+    while (this.ripples.length && this.ripples[0].age > 6.5) this.ripples.shift();
+  }
+
+  /** 1 while the cursor is over the page, easing to 0 when it leaves. */
+  get hovering(): number {
+    return this.strength;
   }
 
   /** How strongly a moving cursor stirs the lines; nothing while it is still. */
@@ -185,9 +194,16 @@ export function ridgeOffset(point: LinePoint): number {
       // Under the cursor the waves grow, rather than a separate bump appearing
       up = up * (1 + 1.1 * RIDGE.push * moving * near) + 20 * scale * lean * RIDGE.push * moving * near;
     }
+    if (reaction.hovering > 0.001) {
+      // The cursor sits on a hill: the lines rise round it like contours, the nearer ridges more
+      const dx = x - px;
+      const dy = (baseY - py) * virtual;
+      const bump = Math.exp(-(dx * dx) / (2 * RIDGE.hillAlong ** 2) - (dy * dy) / (2 * RIDGE.hillAcross ** 2));
+      up += RIDGE.hill * scale * (0.5 + lean) * bump * reaction.hovering;
+    }
     for (const ripple of reaction.ripples) {
-      const off = Math.hypot(ripple.x - x, (ripple.y - baseY) * virtual) - ripple.age * 300;
-      up += 30 * scale * lean * RIDGE.ripple * Math.exp(-(off * off) / 5000) * Math.exp(-ripple.age * 1.1) * Math.cos(off / 26);
+      const off = Math.hypot(ripple.x - x, (ripple.y - baseY) * virtual) - ripple.age * 170;
+      up += 30 * scale * lean * RIDGE.ripple * Math.exp(-(off * off) / 9000) * Math.exp(-ripple.age * 0.7) * Math.cos(off / 34);
     }
   }
   return -up;
