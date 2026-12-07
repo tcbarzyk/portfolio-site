@@ -1,0 +1,354 @@
+/* The contact page: a dark business card that leans toward the cursor and flips over. */
+.contact-view {
+  --cv-card: #14171c;
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  /* No fade on the way out: by then the card is already back inside the fabric */
+}
+
+.contact-view.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.3s ease, visibility 0s;
+}
+
+/* The fabric stays, but steps back so the card is what you look at */
+#topoCanvas {
+  transition: opacity 0.8s ease;
+}
+
+.hero-container.contact-open #topoCanvas {
+  opacity: 0.7;
+}
+
+/* Away from the home page (a page, or the card) the name steps aside and the nav stays on top */
+.name-block {
+  transition: opacity 0.5s ease;
+}
+
+.hero-container.in-view .name-block {
+  opacity: 0;
+}
+
+.hero-container.in-view .hero-content {
+  z-index: 30;
+  pointer-events: none;
+}
+
+.hero-container.in-view .button-group {
+  pointer-events: auto;
+}
+
+/* Over a page, the nav sits low with a backing, so the page fades out under it */
+.button-group {
+  isolation: isolate;
+  transition: bottom 0.5s ease, padding 0.5s ease;
+}
+
+.button-group::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(rgba(30, 34, 42, 0), var(--background) 45%);
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+
+.hero-container.page-open .button-group {
+  bottom: 0;
+  padding: 56px 0 4vh;
+}
+
+.hero-container.page-open .button-group::before {
+  opacity: 1;
+}
+
+.hero-container.page-open .content-panel {
+  max-height: 72vh;
+  top: 46%;
+}
+
+/* With the card over a page, the page steps back like the fabric does */
+.hero-container.page-open.contact-open .projects-view.visible,
+.hero-container.page-open.contact-open .content-panel.visible {
+  opacity: 0.2;
+  transition: opacity 0.5s ease;
+}
+
+.hero-container.page-open.contact-open .pv-header {
+  opacity: 0;
+}
+
+.cv-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  padding: 0 max(24px, calc((100vw - 1120px) / 2));
+}
+
+.cv-back,
+.cv-flip-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  color: var(--ink);
+  font-family: 'Oxanium', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.cv-back:hover,
+.cv-back:focus-visible,
+.cv-flip-hint:hover,
+.cv-flip-hint:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.cv-back kbd,
+.cv-flip-hint kbd {
+  font-family: 'Oxanium', sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  padding: 1px 6px;
+  border: 1px solid #5a6170;
+  border-radius: 3px;
+  color: var(--ink-soft);
+}
+
+.cv-flip-hint {
+  color: var(--ink-faint);
+}
+
+.cv-stage {
+  position: absolute;
+  inset: 0;
+  /* Until it is out, anything below the slot (just under the card) is still inside the fabric */
+  clip-path: inset(0 0 calc(100% - var(--mouth, 100%)) 0);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  /* How strong the 3D effect looks: a closer viewpoint exaggerates it */
+  perspective: 1400px;
+}
+
+.cv-card {
+  position: relative;
+  width: min(560px, 88vw);
+  aspect-ratio: 7 / 4;
+  transform-style: preserve-3d;
+  --gx: 50%;
+  --gy: 50%;
+}
+
+/* It slides up out of the slot, and back into it when you leave */
+.contact-view.settled .cv-stage {
+  clip-path: none;
+}
+
+.contact-view.visible .cv-card {
+  /* Only held back before it starts; keeping the end frame would override the tilt */
+  animation: cv-enter 1.1s cubic-bezier(0.25, 0.7, 0.2, 1) 0.1s backwards;
+}
+
+.contact-view.leaving .cv-card {
+  animation: cv-leave 0.7s cubic-bezier(0.5, 0, 0.75, 0.35) forwards;
+}
+
+@keyframes cv-enter {
+  from { transform: translateY(var(--rise, 360px)); }
+  to { transform: none; }
+}
+
+@keyframes cv-leave {
+  from { transform: none; }
+  to { transform: translateY(var(--rise, 360px)); }
+}
+
+/* The hint and the header wait for the card, and go first when it leaves */
+.cv-flip-hint {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+
+.contact-view.settled .cv-flip-hint {
+  opacity: 1;
+}
+
+.cv-header {
+  transition: opacity 0.3s ease;
+}
+
+.contact-view.leaving .cv-header {
+  opacity: 0;
+}
+
+.cv-flipper {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.cv-face {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--cv-card);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.3);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.cv-reverse {
+  transform: rotateY(180deg);
+}
+
+/* A soft highlight that slides across the card toward where the cursor is */
+.cv-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at var(--gx) var(--gy), rgba(255, 255, 255, 0.03), transparent 55%);
+}
+
+/* The front */
+.cv-front {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(22px, 5vw, 36px);
+}
+
+.cv-name {
+  margin: 0;
+  font-size: clamp(1.6rem, 5.4vw, 2.3rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.cv-role {
+  margin: 8px 0 0;
+  font-family: 'Oxanium', sans-serif;
+  font-size: clamp(0.7rem, 2.2vw, 0.85rem);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.cv-details {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+}
+
+.cv-details > div {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.cv-details dt {
+  flex: 0 0 6.2em;
+  font-family: 'Oxanium', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.cv-details dd {
+  margin: 0;
+  min-width: 0;
+  font-size: clamp(0.8rem, 2.6vw, 0.95rem);
+  font-weight: 300;
+  color: var(--ink);
+}
+
+.cv-details a,
+.cv-copy {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.cv-details a:hover,
+.cv-details a:focus-visible,
+.cv-copy:hover,
+.cv-copy:focus-visible {
+  color: #fff;
+  border-color: #8b93a3;
+  outline: none;
+}
+
+.cv-copy.copied {
+  color: #fff;
+  border-color: transparent;
+}
+
+/* The back */
+.cv-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.cv-back-text {
+  position: absolute;
+  top: clamp(22px, 5vw, 34px);
+  left: clamp(22px, 5vw, 36px);
+  right: clamp(22px, 5vw, 36px);
+  margin: 0;
+  max-width: 22em;
+  font-size: clamp(0.85rem, 2.6vw, 1rem);
+  font-weight: 300;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contact-view,
+  .contact-view.visible,
+  #topoCanvas {
+    transition: none;
+  }
+
+  .contact-view.visible .cv-card,
+  .contact-view.leaving .cv-card {
+    animation: none;
+  }
+}

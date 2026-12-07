@@ -27,6 +27,19 @@ const STACK_RIPPLE_LAG = 0.04;
 /** The drift of stacked lines, in pixels: on a divider, and added for each line away from the rows. */
 const STACK_DRIFT = 1.5;
 const STACK_DRIFT_SPREAD = 1.3;
+/**
+ * The contact card's slot: how far the lines part either side of it (in pixels at 800px
+ * high), and how close to it a line has to be to feel it. While the card is out the waves
+ * settle a little everywhere and slow down, and much more in a zone around the card itself,
+ * which reaches this many times the card's half width and half height.
+ */
+const POCKET_GAP = 14;
+const POCKET_REACH = 70;
+const CARD_CALM = 0.05;
+const CARD_SLOW = 0.05;
+const ZONE_CALM = 0.85;
+const ZONE_REACH_X = 1.6;
+const ZONE_REACH_Y = 1.5;
 /** Horizontal distance between sampled points, in CSS pixels. */
 const SAMPLE_STEP = 3;
 /** The same in perspective, where distant points crowd together on screen. */
@@ -125,6 +138,12 @@ export class LineRenderer {
   /** How lit each divider is, easing toward what `setStackGlow` asks for. */
   private stackGlow: number[] = [];
   private stackGlowTarget: number[] = [];
+  /** 0 to 1: how far the lines have parted around the contact card's slot, and the waves settled. */
+  private pocket = 0;
+  private pocketFrom = 0;
+  private pocketTarget = 0;
+  private readonly pocketTween = new Tween();
+  private pocketSlot = { x: 0, y: 0, halfWidth: 1, centerY: 0, halfHeight: 1 };
   /** Ripples running down the lines after a row opens or closes. */
   private readonly stackKicks: { row: number; age: number; dir: number }[] = [];
 
@@ -201,6 +220,24 @@ export class LineRenderer {
   }
 
   /**
+   * The contact card is coming out of (or going back into) a slot in the fabric at
+   * `slot`, in canvas pixels (`y` is the slot itself, `centerY` the middle of the card): the
+   * lines part around it and the waves settle, most of all around the card. Pass null
+   * to let them close up again.
+   */
+  setPocket(
+    slot: { x: number; y: number; halfWidth: number; centerY: number; halfHeight: number } | null,
+    duration = 1.1,
+  ): void {
+    if (slot) this.pocketSlot = slot;
+    const target = slot ? 1 : 0;
+    if (target === this.pocketTarget) return;
+    this.pocketFrom = this.pocket;
+    this.pocketTarget = target;
+    this.pocketTween.restart(duration);
+  }
+
+  /**
    * A row has just opened (or closed): send a small ripple down the lines below it,
    * each one a moment after the last, so they settle into place instead of stopping dead.
    */
@@ -259,6 +296,8 @@ export class LineRenderer {
     const targetMotion = this.effect === 'wave' ? 1 : 0;
     this.motion = this.fromMotion + (targetMotion - this.fromMotion) * effectProgress;
 
+    this.pocketTween.advance(dt);
+    this.pocket = this.pocketFrom + (this.pocketTarget - this.pocketFrom) * this.pocketTween.value;
     this.stackTween.advance(dt);
     this.stack = this.stackFrom + (this.stackTarget - this.stackFrom) * this.stackTween.value;
     if (this.stack > 0 && this.stackSource) this.stackYs = this.stackSource();
@@ -282,7 +321,7 @@ export class LineRenderer {
       }
     }
 
-    this.time += dt * WAVE_SPEED * this.motion;
+    this.time += dt * WAVE_SPEED * this.motion * (1 - CARD_SLOW * this.pocket);
   }
 
   /**
@@ -631,7 +670,20 @@ export class LineRenderer {
     const field = { x: 0, y: 0 };
     const fan = this.fanned(lineIndex);
     const stack = this.stackAmount();
-    const calm = 1 - stack;
+    // The waves settle while the contact card is out
+    const calm = (1 - stack) * (1 - CARD_CALM * this.pocket);
+    // The lines nearest the card's slot move apart, in the shape of an eye
+    const slot = this.pocketSlot;
+    const fromSlot = restingY + this.height / 2 - slot.y;
+    // How close this line runs to the middle of the card, for the zone the waves are stilled in
+    const zoneRow =
+      this.pocket > 0
+        ? Math.exp(-(((restingY + this.height / 2 - slot.centerY) / (slot.halfHeight * ZONE_REACH_Y)) ** 2))
+        : 0;
+    const parting =
+      this.pocket > 0 && Math.abs(fromSlot) < POCKET_REACH * 3
+        ? this.pocket * POCKET_GAP * Math.max(this.height / 800, 0.5) * Math.exp(-((fromSlot / POCKET_REACH) ** 2)) * Math.tanh(fromSlot / 16)
+        : 0;
     const drift =
       stack > 0
         ? stack * (STACK_DRIFT + STACK_DRIFT_SPREAD * this.stackSlot(lineIndex).distance) * Math.max(this.height / 800, 0.5)
@@ -643,7 +695,17 @@ export class LineRenderer {
       field.x = clamped;
       // pointOnLine leaves ripples out, so notes and rings stay steady
       const sway = drift === 0 ? 0 : this.stackDrift(lineIndex, drift, wave.x);
-      field.y = fan * (restingY + lineOffset(wave, this.weights) * calm + sway + (displace ? displace(clamped) : 0));
+      let part = 0;
+      if (parting !== 0) {
+        const u = (wave.x - slot.x) / slot.halfWidth;
+        if (u > -1 && u < 1) part = parting * (1 - u * u) ** 1.5;
+      }
+      let waves = calm;
+      if (zoneRow > 0.001) {
+        const u = (wave.x - slot.x) / (slot.halfWidth * ZONE_REACH_X);
+        waves *= 1 - ZONE_CALM * this.pocket * zoneRow * Math.exp(-u * u);
+      }
+      field.y = fan * (restingY + lineOffset(wave, this.weights) * waves + sway + part + (displace ? displace(clamped) : 0));
       if (tilt === 0) {
         x[count] = field.x;
         y[count] = field.y;

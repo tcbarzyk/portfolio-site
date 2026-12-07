@@ -14,6 +14,7 @@ export class ProjectsView {
   private openRow = -1;
   private hovered = -1;
   private visible = false;
+  private suspended = false;
 
   constructor(
     container: HTMLElement,
@@ -52,6 +53,12 @@ export class ProjectsView {
     this.root.querySelectorAll<HTMLImageElement>('.pv-image img').forEach((image) =>
       image.addEventListener('error', () => image.parentElement?.remove()),
     );
+  }
+
+  /** Put the page out of reach while something else (the contact card) is over it. */
+  suspend(on: boolean): void {
+    this.suspended = on;
+    if (this.visible) this.root.inert = on;
   }
 
   get isOpen(): boolean {
@@ -170,7 +177,7 @@ export class ProjectsView {
   }
 
   private onKey(event: KeyboardEvent): void {
-    if (!this.visible || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!this.visible || this.suspended || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       this.close();

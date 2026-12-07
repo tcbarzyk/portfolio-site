@@ -30,6 +30,7 @@
   padding: 0 var(--pv-gutter);
   /* Lines that scroll up under the header fade out instead of cutting through it */
   background: linear-gradient(var(--background) 60%, transparent);
+  transition: opacity 0.4s ease;
 }
 
 .pv-back {
@@ -75,7 +76,8 @@
   inset: 72px 0 0 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: clamp(12px, 3vh, 40px) 0 8vh;
+  /* Room at the bottom for the nav, which stays over the page */
+  padding: clamp(12px, 3vh, 40px) 0 calc(8vh + 80px);
   scrollbar-width: thin;
   scrollbar-color: #394050 transparent;
 }
