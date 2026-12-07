@@ -70,21 +70,17 @@
   opacity: 1;
 }
 
-.hero-container.page-open .content-panel {
-  max-height: 72vh;
-  top: 46%;
-}
-
 /* With the card over a page, the page steps back like the fabric does */
 .hero-container.page-open.contact-open .projects-view.visible,
 .hero-container.page-open.contact-open .experience-view.visible,
-.hero-container.page-open.contact-open .content-panel.visible {
+.hero-container.page-open.contact-open .about-view.visible {
   opacity: 0.2;
   transition: opacity 0.5s ease;
 }
 
 .hero-container.page-open.contact-open .pv-header,
-.hero-container.page-open.contact-open .xv-header {
+.hero-container.page-open.contact-open .xv-header,
+.hero-container.page-open.contact-open .av-header {
   opacity: 0;
 }
 

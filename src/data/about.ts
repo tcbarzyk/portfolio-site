@@ -1,9 +1,16 @@
+/**
+ * The about page. The paragraphs are placeholders made from the old text, to be rewritten
+ * in your own voice; the page leaves room for as many as you like (see the rows in
+ * aboutView.ts, which take their count from here).
+ */
 export const about = {
+  /** The title card, which the lines open up from. */
+  mission: 'Building with AI, for humans.',
   paragraphs: [
-    "I'm a sophomore at UNC Chapel Hill studying Computer Science and Philosophy with a minor in Music.",
-    "I have experience developing full-stack web and mobile applications, with a focus on <strong>SwiftUI</strong> and <strong>React</strong>. So far, I've worked on apps for community non-profits, completed personal projects, and participated in multiple hackathons. I'm an experienced programmer and familiar with <strong>Java</strong>, <strong>JavaScript</strong>, <strong>Python</strong>, <strong>C</strong>, <strong>Swift</strong>, and <strong>HTML/CSS</strong>. I also have experience working with both <strong>SQL</strong> and <strong>NoSQL (MongoDB, Firebase Firestore)</strong> databases.",
-    "Through recent projects, I'm currently learning newer technologies including <strong>Go</strong> concurrency patterns (goroutines/channels) for networked systems and <strong>distributed systems</strong> tooling with <strong>Redis</strong>, <strong>Docker Compose</strong>, <strong>Alembic</strong>, <strong>PostgreSQL</strong>, and <strong>YOLOv8</strong> inference workflows.",
-    "My mission is to promote ethical and human-centered use of technology, with a focus on AI ethics. I'm interested in exploring how agentic AI solutions can enhance life and improve productivity, while respecting human autonomy.",
-    "Some of my interests include jazz piano, movies, books, baking, and playing/developing video games."
-  ]
+    "I study Computer Science and Philosophy at UNC Chapel Hill, with a minor in Music. I build full-stack web and mobile apps, mostly with <strong>SwiftUI</strong> and <strong>React</strong>, and I've worked on apps for community non-profits, personal projects and hackathons.",
+    "Lately I've been learning <strong>Go</strong> concurrency patterns for networked systems, and distributed-systems tooling with <strong>Redis</strong>, <strong>Docker Compose</strong>, <strong>Alembic</strong>, <strong>PostgreSQL</strong> and <strong>YOLOv8</strong> inference workflows.",
+    "I care about ethical, human-centered technology, with a focus on AI ethics. I'm interested in how agentic AI can improve people's lives and productivity while respecting their autonomy.",
+  ],
+  interestsLabel: 'Outside the code',
+  interests: ['Jazz piano', 'Movies', 'Books', 'Baking', 'Video games'],
 };

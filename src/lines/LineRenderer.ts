@@ -135,6 +135,13 @@ export class LineRenderer {
    */
   stackSource: (() => number[]) | null = null;
   private stackYs: number[] = [];
+  /**
+   * Lets a page choose where each line is drawn while its lines are on the move. It is given
+   * the line's place in the stack (-1, -2, ... for the spare lines above the dividers, 0 and
+   * up for the dividers, then the spare lines below) and where the line belongs, and returns
+   * where to draw it. Null means every line is where it belongs.
+   */
+  stackDeal: ((position: number, y: number) => number) | null = null;
   /** Where the dividers were when one stacked page handed over to another, and how far across the hand-over is. */
   private swapFrom: number[] = [];
   private readonly swapTween = new Tween();
@@ -215,6 +222,8 @@ export class LineRenderer {
    * let them go back to flowing. The lines that are not dividers fade out above and below.
    */
   setStack(on: boolean, duration = 0.9): void {
+    // A page that deals its lines out installs its own once it has opened
+    if (on) this.stackDeal = null;
     const target = on ? 1 : 0;
     if (target === this.stackTarget) return;
     this.stackFrom = this.stack;
@@ -228,6 +237,7 @@ export class LineRenderer {
    * waves in between.
    */
   swapStack(source: () => number[], duration = 1): void {
+    this.stackDeal = null;
     this.swapFrom = this.stackYs.slice();
     this.stackSource = source;
     this.swapTween.restart(duration);
@@ -374,7 +384,8 @@ export class LineRenderer {
     const above = d < 0;
     const distance = above ? -d : d - ys.length + 1;
     const fade = Math.max(0, 1 - distance / STACK_SPARE_FADE) ** 1.5;
-    const y = above ? ys[0] - distance * STACK_SPARE_GAP : ys[ys.length - 1] + distance * STACK_SPARE_GAP;
+    const gap = STACK_SPARE_GAP;
+    const y = above ? ys[0] - distance * gap : ys[ys.length - 1] + distance * gap;
     return { y, divider: false, fade, distance, d };
   }
 
@@ -401,6 +412,7 @@ export class LineRenderer {
       ripple += kick.dir * Math.exp(-u * 4.5) * Math.sin(u * 13);
     }
     ripple *= STACK_RIPPLE * Math.max(this.height / 800, 0.5);
+    if (this.stackDeal) y = this.stackDeal(d, y);
     return { y: y + ripple, divider, fade, glow: here.divider ? (this.stackGlow[d] ?? 0) : 0, distance };
   }
 

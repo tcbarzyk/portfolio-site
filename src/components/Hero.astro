@@ -17,40 +17,30 @@
       <button class="nav-button play-button" id="playButton" type="button"><kbd>5</kbd><span>Play</span></button>
     </nav>
   </div>
-  <div class="content-panel" id="contentPanel">
-    <button class="close-button" id="closeButton">×</button>
-    <div class="panel-content" id="panelContent">
-      <!-- Content will be dynamically inserted -->
-    </div>
-  </div>
 </div>
 
 <style is:global>
   @import '../styles/hero.css';
   @import '../styles/projects.css';
   @import '../styles/experience.css';
+  @import '../styles/about.css';
   @import '../styles/contact.css';
 </style>
 
 <script>
-  import { content } from '../data/content';
   import { LineRenderer } from '../lines/LineRenderer';
-  import type { LineEffect } from '../lines/lineShapes';
   import { ProjectsView } from './projectsView';
   import { ExperienceView } from './experienceView';
+  import { AboutView } from './aboutView';
   import { ContactView } from './contactView';
 
   const canvas = document.getElementById('topoCanvas') as HTMLCanvasElement;
   const heroContainer = document.querySelector<HTMLElement>('.hero-container')!;
   const heroContent = document.getElementById('heroContent')!;
-  const contentPanel = document.getElementById('contentPanel')!;
-  const panelContent = document.getElementById('panelContent')!;
-  const closeButton = document.getElementById('closeButton')!;
   const playButton = document.getElementById('playButton') as HTMLButtonElement;
   const navButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-button'));
 
   const lines = new LineRenderer(canvas);
-  const panelEffects: Record<'about', LineEffect> = { about: 'straight' };
   type Section = 'about' | 'experience' | 'projects' | 'contact' | 'play';
 
   /** Which page is open. The card is separate: it can sit over any of them. */
@@ -114,6 +104,7 @@
 
   const projectsView = new ProjectsView(heroContainer, lines, canvas, leaveView);
   const experienceView = new ExperienceView(heroContainer, lines, canvas, leaveView);
+  const aboutView = new AboutView(heroContainer, lines, canvas, leaveView);
 
   const openSection = (section: 'about' | 'experience' | 'projects') => {
     current = section;
@@ -129,32 +120,20 @@
       experienceView.open();
       return;
     }
-    lines.setEffect(panelEffects[section]);
-    panelContent.innerHTML = `<h2>${content[section].title}</h2>${content[section].html}`;
-    setTimeout(() => {
-      if (current === section) contentPanel.classList.add('visible');
-    }, 300);
+    aboutView.open();
   };
-
-  const closePanel = () => {
-    if (current !== 'about') return;
-    lines.setEffect('wave');
-    contentPanel.classList.remove('visible');
-    leaveView();
-  };
-  closeButton.addEventListener('click', closePanel);
 
   const closeCurrent = () => {
     if (current === 'projects') projectsView.close();
     else if (current === 'experience') experienceView.close();
-    else closePanel();
+    else aboutView.close();
   };
 
   // The page underneath can't be reached while the card is over it
   const suspendPage = (on: boolean) => {
     projectsView.suspend(on);
     experienceView.suspend(on);
-    contentPanel.inert = on;
+    aboutView.suspend(on);
   };
 
   const contactView = new ContactView(heroContainer, lines, () => {
@@ -231,7 +210,7 @@
       return;
     }
     // Between the two stacked pages the lines stay straight and glide across
-    const stacked = { projects: projectsView, experience: experienceView } as const;
+    const stacked = { about: aboutView, projects: projectsView, experience: experienceView } as const;
     if (current in stacked && section in stacked) {
       stacked[current as keyof typeof stacked].close(true);
       current = section as keyof typeof stacked;
@@ -270,7 +249,7 @@
   });
   heroContainer.addEventListener('pointerleave', () => lines.reaction.leave());
   heroContainer.addEventListener('pointerdown', (event) => {
-    if (cardOpen() || (event.target as HTMLElement).closest('button, a, .content-panel')) return;
+    if (cardOpen() || (event.target as HTMLElement).closest('button, a')) return;
     const { left, top } = bounds();
     lines.reaction.pulse(event.clientX - left, event.clientY - top);
   });

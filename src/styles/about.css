@@ -1,0 +1,282 @@
+/* The about page: a title card over one bright line, which opens into the gaps between
+   paragraphs as you scroll. The lines are drawn on the canvas behind, following the edges
+   of these rows, so nothing here draws a divider. */
+.about-view {
+  --av-gutter: max(24px, calc((100vw - 1120px) / 2));
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+}
+
+.about-view.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.6s ease 0.35s, visibility 0s;
+}
+
+.av-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--av-gutter);
+  /* Words that scroll up under the header fade out instead of running through it */
+  background: linear-gradient(var(--background) 60%, transparent);
+  transition: opacity 0.4s ease;
+}
+
+.av-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  margin: 0;
+  color: var(--ink);
+  font-family: 'Oxanium', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.av-back:hover,
+.av-back:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.av-back kbd {
+  font-family: 'Oxanium', sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  padding: 1px 6px;
+  border: 1px solid #5a6170;
+  border-radius: 3px;
+  color: var(--ink-soft);
+}
+
+.av-scroll {
+  position: absolute;
+  inset: 72px 0 0 0;
+  overflow-x: hidden;
+  outline: none;
+  /* Held still until the lines have fanned out */
+  overflow-y: hidden;
+  /* Room at the bottom for the nav, which stays over the page */
+  padding-bottom: calc(8vh + 80px);
+  scrollbar-width: thin;
+  scrollbar-color: #394050 transparent;
+}
+
+/* The top of the page: the title card, with the first line right under it. While the lines
+   are together the title is held down on the middle of the page, and it rises with them. */
+.av-hero {
+  position: relative;
+  padding: 36px 0 44px;
+}
+
+.av-title-wrap {
+  position: relative;
+  padding: 0 var(--av-gutter);
+  text-align: center;
+  transform: translateY(var(--av-drop, 0px));
+  /* The same timing as the bunch of lines rising (RISE_MS) */
+  transition: transform 1.8s cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.about-view.fanned .av-title-wrap {
+  transform: none;
+}
+
+/* Huge, like the name on the home page, and typed out a letter at a time */
+.av-title {
+  margin: 0 auto;
+  font-size: clamp(2.6rem, min(8.4vw, 16vh), 8rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 0.98;
+  text-transform: uppercase;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+.av-word {
+  white-space: nowrap;
+}
+
+.av-ch {
+  opacity: 0;
+}
+
+.av-ch.on {
+  opacity: 1;
+}
+
+/* The cursor takes no room, so the letters never shift as it moves along */
+.av-caret {
+  display: inline-block;
+  position: relative;
+  width: 0;
+  height: 0;
+}
+
+.av-caret::after {
+  content: '';
+  position: absolute;
+  left: 0.03em;
+  bottom: 0;
+  width: 0.07em;
+  height: 0.74em;
+  background: var(--ink);
+  animation: av-blink 0.9s steps(1) infinite;
+  transition: opacity 0.5s ease;
+}
+
+.about-view.fanned .av-caret::after {
+  opacity: 0;
+  animation: none;
+}
+
+@keyframes av-blink {
+  50% { opacity: 0; }
+}
+
+/* Once the lines have settled it is an ordinary page to scroll */
+.about-view.ready .av-scroll {
+  overflow-y: auto;
+}
+
+/* A row is one gap between lines. Its words are brought in by the page as the lines settle. */
+.av-row {
+  --av-pad: clamp(48px, 10vh, 110px);
+  position: relative;
+  padding: var(--av-pad) var(--av-gutter);
+}
+
+.av-row {
+  will-change: opacity, transform;
+}
+
+.av-body {
+  max-width: 62ch;
+}
+
+/* Very faint rules behind the prose, right across the page, in step with its lines of text like ruled paper */
+.av-row:not(.av-row--interests)::before {
+  content: '';
+  position: absolute;
+  top: var(--av-pad);
+  bottom: var(--av-pad);
+  left: 0;
+  right: 0;
+  /* The same size and line height as the prose, so that one em here is one em there */
+  font-size: clamp(1.25rem, 1.95vw, 1.6rem);
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(1.7em - 1px),
+    rgba(242, 242, 242, 0.055) calc(1.7em - 1px),
+    rgba(242, 242, 242, 0.055) 1.7em
+  );
+  pointer-events: none;
+}
+
+.av-body p {
+  position: relative;
+  margin: 0;
+  /* The prose is set in a serif, against the heavy sans of the title */
+  font-family: 'Newsreader', 'Iowan Old Style', Georgia, serif;
+  font-size: clamp(1.25rem, 1.95vw, 1.6rem);
+  font-weight: 350;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+.av-body strong {
+  /* The page-wide font rule sets the sans on every element, so keep the serif here */
+  font-family: inherit;
+  font-weight: 560;
+  color: var(--ink);
+}
+
+.av-row--interests .av-body {
+  max-width: none;
+}
+
+.av-body .av-label {
+  margin-bottom: 18px;
+  font-family: 'Oxanium', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.av-interests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 0.5em;
+  /* The slashes between words are drawn by each word, so they fade with it */
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.av-interests li:not(:last-child)::after {
+  content: "/";
+  margin-left: 0.5em;
+  color: var(--ink-faint);
+  font-weight: 200;
+}
+
+.av-interests li {
+  font-size: clamp(1.8rem, 4.4vw, 3.6rem);
+  font-weight: 300;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  color: var(--ink-soft);
+  cursor: default;
+  outline: none;
+  transition: color 0.3s ease, opacity 0.3s ease, transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* The one under the cursor comes up, and the others sit back */
+.av-interests:hover li:not(:hover),
+.av-interests:focus-within li:not(:focus) {
+  opacity: 0.35;
+}
+
+.av-interests li:hover,
+.av-interests li:focus {
+  color: #fff;
+  transform: translateY(-3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .about-view,
+  .about-view.visible,
+  .av-title-wrap,
+  .av-interests li {
+    transition: none;
+  }
+
+  .av-caret::after {
+    animation: none;
+    opacity: 0;
+  }
+}
