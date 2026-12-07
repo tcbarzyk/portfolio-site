@@ -18,6 +18,32 @@ const INTRO_STAGGER = 0.03;
 const EFFECT_DURATION = 0.55;
 /** A stacked page: how far apart the spare lines above and below the rows sit, and how many it takes them to fade out. */
 const STACK_SPARE_GAP = 18;
+/** The cursor's light on a stacked page: how far it reaches (at 800px tall), and how strongly it lights a line. */
+const LIGHT_RADIUS = 140;
+const LIGHT_CORE = 0.16;
+const LIGHT_HALO = 0.05;
+/**
+ * How strongly a line takes the light depends on how bright it already is: faint background
+ * lines take it fully, and the bright thick ones barely (strength = base - alpha * perAlpha).
+ */
+const LIGHT_BASE = 1.3;
+const LIGHT_PER_ALPHA = 2;
+const LIGHT_MIN = 0.45;
+/**
+ * On the home page the light is stronger, and follows the terrain: the near ridges take up to
+ * this many times the usual light, and the far ones barely more than usual, as if the light
+ * were raking across the landscape.
+ */
+const LIGHT_HOME = 3.2;
+const LIGHT_RGB = '226, 234, 255';
+/** Crossing a thick line plucks it: how far it moves (px), and how close the cursor must come. */
+const PLUCK_AMPLITUDE = 1.2;
+/** Clicking a line gives it a big, slow pluck instead. */
+const CLICK_PLUCK_AMPLITUDE = 14;
+const CLICK_PLUCK_FREQUENCY = 2.2;
+const CLICK_PLUCK_DURATION = 3.6;
+const CLICK_PLUCK_REACH = 520;
+const PLUCK_REACH_Y = 8;
 const STACK_SPARE_FADE = 20;
 /** The share of the spare lines that go above the rows; the rest fill the page below them. */
 const STACK_SPARE_ABOVE = 0.2;
@@ -146,6 +172,9 @@ export class LineRenderer {
   private swapFrom: number[] = [];
   private readonly swapTween = new Tween();
   /** How lit each divider is, easing toward what `setStackGlow` asks for. */
+  /** Whether the cursor plucks the thick lines of a stacked page (the light itself shows everywhere). */
+  stackLight = false;
+  private readonly cursor = { x: 0, y: 0, shownX: 0, shownY: 0, on: false, amount: 0, pluckedLine: -1 };
   private stackGlow: number[] = [];
   private stackGlowTarget: number[] = [];
   /** 0 to 1: how far the lines have parted around the contact card's slot, and the waves settled. */
@@ -223,7 +252,10 @@ export class LineRenderer {
    */
   setStack(on: boolean, duration = 0.9): void {
     // A page that deals its lines out installs its own once it has opened
-    if (on) this.stackDeal = null;
+    if (on) {
+      this.stackDeal = null;
+      this.stackLight = false;
+    }
     const target = on ? 1 : 0;
     if (target === this.stackTarget) return;
     this.stackFrom = this.stack;
@@ -238,6 +270,7 @@ export class LineRenderer {
    */
   swapStack(source: () => number[], duration = 1): void {
     this.stackDeal = null;
+    this.stackLight = false;
     this.swapFrom = this.stackYs.slice();
     this.stackSource = source;
     this.swapTween.restart(duration);
@@ -267,6 +300,91 @@ export class LineRenderer {
    */
   stackKick(row: number, opening: boolean): void {
     this.stackKicks.push({ row, age: 0, dir: opening ? 1 : -1 });
+  }
+
+  /** Where the cursor is over the canvas, in CSS pixels, or null when it has left. */
+  setCursor(x: number | null, y = 0): void {
+    if (x === null) {
+      this.cursor.on = false;
+      return;
+    }
+    if (!this.cursor.on && this.cursor.amount < 0.02) {
+      this.cursor.shownX = x;
+      this.cursor.shownY = y;
+    }
+    this.cursor.on = true;
+    this.cursor.x = x;
+    this.cursor.y = y;
+  }
+
+  /** The light follows the cursor a little behind it, and the thick lines are plucked as it crosses them. */
+  private updateCursorLight(dt: number): void {
+    const c = this.cursor;
+    // The light shows on every flat page; only the plucking is for stacked pages
+    const lit = c.on && this.pose.tilt === 0;
+    const active = this.stackLight && c.on && this.stackAmount() > 0.99;
+    c.amount += ((lit ? 1 : 0) - c.amount) * (1 - Math.exp(-dt * (lit ? 9 : 5)));
+    const follow = 1 - Math.exp(-dt * 16);
+    c.shownX += (c.x - c.shownX) * follow;
+    c.shownY += (c.y - c.shownY) * follow;
+    if (!active) {
+      c.pluckedLine = -1;
+      return;
+    }
+    const first = Math.max(0, Math.floor((this.numLines - this.stackYs.length) * STACK_SPARE_ABOVE));
+    let near = -1;
+    for (let d = 0; d < this.stackYs.length; d++) {
+      const slot = this.stackSlot(first + d);
+      if (Math.abs(slot.y - c.y) < PLUCK_REACH_Y * Math.max(this.height / 800, 0.7)) near = first + d;
+    }
+    if (near < 0) {
+      c.pluckedLine = -1;
+      return;
+    }
+    // Once per crossing: it has to leave the line before it can pluck it again
+    if (near === c.pluckedLine) return;
+    c.pluckedLine = near;
+    this.pluck(near, c.x, c.y, PLUCK_AMPLITUDE, 7, 1.1, 260);
+  }
+
+  /** Sets a stacked line vibrating, bending most at `x` and away from the side the cursor is on. */
+  private pluck(line: number, x: number, y: number, amplitude: number, frequency: number, duration: number, reach: number): void {
+    this.ripples.add({
+      line,
+      pluck: {
+        origin: x - this.width / 2,
+        direction: y > this.stackSlot(line).y ? 1 : -1,
+        amplitude,
+        frequency,
+        duration,
+        reach,
+        variation: 0,
+        seed: line,
+      },
+    });
+  }
+
+  /** A click at (x, y): if it is on a line of a stacked page, that line is plucked hard and slowly. */
+  clickStack(x: number, y: number): void {
+    if (!this.stackLight || this.stackAmount() < 0.99) return;
+    const tolerance = 14 * Math.max(this.height / 800, 0.7);
+    const visible = (i: number) => {
+      const slot = this.stackSlot(i);
+      return slot.fade >= 0.3 || slot.divider >= 0.5 ? slot : null;
+    };
+    let target = Infinity;
+    for (let i = 0; i < this.numLines; i++) {
+      const slot = visible(i);
+      if (slot && Math.abs(slot.y - y) < Math.abs(target - y) && Math.abs(slot.y - y) < tolerance) target = slot.y;
+    }
+    if (target === Infinity) return;
+    // Lines lying on top of each other (the spare ones stacked on a divider) all move as one
+    for (let i = 0; i < this.numLines; i++) {
+      const slot = visible(i);
+      if (!slot || Math.abs(slot.y - target) > 3) continue;
+      this.pluck(i, x, y, CLICK_PLUCK_AMPLITUDE, CLICK_PLUCK_FREQUENCY, CLICK_PLUCK_DURATION, CLICK_PLUCK_REACH);
+    }
+    this.cursor.pluckedLine = -2;
   }
 
   /** How lit each divider should be, 0 to 1, top to bottom. */
@@ -334,6 +452,7 @@ export class LineRenderer {
       this.stackGlow[d] = glow + ((this.stackGlowTarget[d] ?? 0) - glow) * follow;
     }
 
+    this.updateCursorLight(dt);
     this.advancePose(dt);
     this.ripples.update(dt);
     this.reaction.update(dt);
@@ -542,6 +661,7 @@ export class LineRenderer {
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.clearRect(0, 0, width, height);
     this.drawHorizon();
+    this.prepareLight();
 
     const ridge = this.ridgeAmount();
     for (let i = 0; i < this.numLines; i++) {
@@ -570,6 +690,8 @@ export class LineRenderer {
       // hidden for most of a transition and then pop them in. The ridges flatten as it
       // goes, so nothing overlaps by the time it is switched off.
       this.drawLine(i, rgb, alpha, width, undefined, ridge > 0 && stack < 1 ? reveal : 0);
+      // Drawn straight after its line so that the lines in front of it still cover it
+      this.lightLine(width, alpha, i / (this.numLines - 1), ridge);
       if (!this.ripples.isShaking(i)) continue;
       // The eye sees a fast string as a blur between its two extremes
       for (const side of [-1, 1]) {
@@ -578,6 +700,73 @@ export class LineRenderer {
     }
 
     if (lights) this.renderLights();
+  }
+
+  /** Where the cursor's light is this frame, in the lines' own (centred, rotated) coordinates, or null if it is off. */
+  private light: { x: number; y: number; radius: number; amount: number; scale: number } | null = null;
+  private sampleCount = 0;
+
+  private prepareLight(): void {
+    const c = this.cursor;
+    if (c.amount < 0.01 || this.pose.tilt !== 0) {
+      this.light = null;
+      return;
+    }
+    const scale = Math.max(this.height / 800, 0.6);
+    const { angle } = this.pose;
+    const dx = c.shownX - this.width / 2;
+    const dy = c.shownY - this.height / 2;
+    this.light = {
+      x: dx * Math.cos(angle) + dy * Math.sin(angle),
+      y: -dx * Math.sin(angle) + dy * Math.cos(angle),
+      radius: LIGHT_RADIUS * scale,
+      amount: c.amount,
+      scale,
+    };
+  }
+
+  /**
+   * A small area light at the cursor, for the line just drawn: it is drawn again, brighter, with
+   * a stroke that fades out with distance from the cursor, so only the part of the line close
+   * to it glows. Nothing is drawn between the lines, so there is no visible circle.
+   */
+  private lightLine(width: number, alpha: number, depth: number, ridge: number): void {
+    const light = this.light;
+    if (!light || alpha < 0.01) return;
+    const { x, y } = this.samples;
+    const count = this.sampleCount;
+    const reach = light.radius * light.radius;
+    let near = false;
+    for (let i = 0; i < count; i++) {
+      const dx = x[i] - light.x;
+      const dy = y[i] - light.y;
+      if (dx * dx + dy * dy < reach) {
+        near = true;
+        break;
+      }
+    }
+    if (!near) return;
+    const { ctx } = this;
+    // Nearer ridges (higher line numbers) catch more of the light than the far ones; off the home page this is 1
+    const terrain = 1 + ridge * (LIGHT_HOME * (0.3 + 0.7 * depth * depth) - 1);
+    const strength = Math.min(Math.max(LIGHT_BASE - alpha * LIGHT_PER_ALPHA, LIGHT_MIN), 1) * terrain * light.amount;
+    const gradient = (core: number) => {
+      const g = ctx.createRadialGradient(light.x, light.y, 0, light.x, light.y, light.radius);
+      g.addColorStop(0, `rgba(${LIGHT_RGB}, ${core * strength})`);
+      g.addColorStop(0.45, `rgba(${LIGHT_RGB}, ${core * strength * 0.4})`);
+      g.addColorStop(1, `rgba(${LIGHT_RGB}, 0)`);
+      return g;
+    };
+    this.enterField();
+    ctx.beginPath();
+    ctx.moveTo(x[0], y[0]);
+    for (let i = 1; i < count; i++) ctx.lineTo(x[i], y[i]);
+    ctx.lineWidth = Math.max(width, light.scale) * 5;
+    ctx.strokeStyle = gradient(LIGHT_HALO);
+    ctx.stroke();
+    ctx.lineWidth = Math.max(width, light.scale) * 1.5;
+    ctx.strokeStyle = gradient(LIGHT_CORE);
+    ctx.stroke();
   }
 
   private drawHorizon(): void {
@@ -647,10 +836,13 @@ export class LineRenderer {
     displace = this.ripples.sampler(lineIndex),
     /** How much of the area under the line is filled in, hiding the lines behind it. */
     occlude = 0,
+    /** Strokes with this instead of the plain color, such as a light that fades with distance. */
+    paint?: CanvasGradient,
   ): void {
     const { ctx } = this;
     const { tilt } = this.pose;
     const count = this.sampleLine(lineIndex, displace);
+    this.sampleCount = count;
     const { x, y, scale } = this.samples;
 
     if (tilt === 0) {
@@ -670,7 +862,7 @@ export class LineRenderer {
       ctx.moveTo(x[0], y[0]);
       for (let i = 1; i < count; i++) ctx.lineTo(x[i], y[i]);
       ctx.lineWidth = width;
-      ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+      ctx.strokeStyle = paint ?? `rgba(${rgb}, ${alpha})`;
       ctx.stroke();
       return;
     }

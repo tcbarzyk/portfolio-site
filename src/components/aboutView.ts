@@ -103,6 +103,8 @@ export class AboutView {
     // Anyone who wants to get on with it can skip to the fan
     this.root.addEventListener('wheel', this.skip, { passive: true });
     this.root.addEventListener('pointerdown', this.skip);
+    this.root.addEventListener('pointermove', this.shine);
+    this.root.addEventListener('pointerleave', () => this.root.style.setProperty('--av-shine', '0'));
     window.addEventListener('keydown', (event) => this.onKey(event));
   }
 
@@ -135,6 +137,7 @@ export class AboutView {
     }
     // Installed after the above, which clear it for whichever page had it before
     this.lines.stackDeal = this.deal;
+    this.lines.stackLight = true;
     this.pushGlow();
     this.playSequence();
     setTimeout(() => this.scroller.focus({ preventScroll: true }), 450);
@@ -199,6 +202,20 @@ export class AboutView {
     this.fanAt = instant ? -Infinity : performance.now();
     this.after(instant ? 0 : READY_AFTER, () => this.root.classList.add('ready'));
   }
+
+  /**
+   * The ruled lines behind the prose are part of the page, not the canvas, so the cursor's
+   * light reaches them by telling each row where the cursor is; the stylesheet draws the glow.
+   */
+  private shine = (event: PointerEvent): void => {
+    this.root.style.setProperty('--av-shine', '1');
+    for (const row of this.rows) {
+      const box = row.getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(row).paddingTop) || 0;
+      row.style.setProperty('--av-mx', `${(event.clientX - box.left).toFixed(0)}px`);
+      row.style.setProperty('--av-my', `${(event.clientY - box.top - pad).toFixed(0)}px`);
+    }
+  };
 
   private skip = (): void => {
     if (!this.visible) return;

@@ -167,6 +167,29 @@
   padding: var(--av-pad) var(--av-gutter);
 }
 
+/* The same rules again, brighter, shown only in a small circle round the cursor */
+.av-row:not(.av-row--interests)::after {
+  content: '';
+  position: absolute;
+  top: var(--av-pad);
+  bottom: var(--av-pad);
+  left: 0;
+  right: 0;
+  font-size: clamp(1.25rem, 1.95vw, 1.6rem);
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(1.7em - 1px),
+    rgba(226, 234, 255, 0.12) calc(1.7em - 1px),
+    rgba(226, 234, 255, 0.12) 1.7em
+  );
+  -webkit-mask-image: radial-gradient(circle 140px at var(--av-mx, -999px) var(--av-my, -999px), #000, transparent);
+  mask-image: radial-gradient(circle 140px at var(--av-mx, -999px) var(--av-my, -999px), #000, transparent);
+  opacity: var(--av-shine, 0);
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
 .av-row {
   will-change: opacity, transform;
 }

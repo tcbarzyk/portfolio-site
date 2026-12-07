@@ -243,15 +243,23 @@
   const bounds = () => canvas.getBoundingClientRect();
   // The contact card has its own movement, so the lines hold still for the cursor while it is up
   heroContainer.addEventListener('pointermove', (event) => {
-    if (cardOpen()) return;
+    if (cardOpen()) {
+      lines.setCursor(null);
+      return;
+    }
     const { left, top } = bounds();
     lines.reaction.move(event.clientX - left, event.clientY - top);
+    lines.setCursor(event.clientX - left, event.clientY - top);
   });
-  heroContainer.addEventListener('pointerleave', () => lines.reaction.leave());
+  heroContainer.addEventListener('pointerleave', () => {
+    lines.reaction.leave();
+    lines.setCursor(null);
+  });
   heroContainer.addEventListener('pointerdown', (event) => {
     if (cardOpen() || (event.target as HTMLElement).closest('button, a')) return;
     const { left, top } = bounds();
     lines.reaction.pulse(event.clientX - left, event.clientY - top);
+    lines.clickStack(event.clientX - left, event.clientY - top);
   });
 
   // Number keys pick a section, in the order of the buttons, wherever you are
