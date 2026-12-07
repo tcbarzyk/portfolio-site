@@ -137,6 +137,7 @@ export class AboutView {
     }
     // Installed after the above, which clear it for whichever page had it before
     this.lines.stackDeal = this.deal;
+    this.lines.stackStraightSource = this.straightness;
     this.lines.stackLight = true;
     this.pushGlow();
     this.playSequence();
@@ -250,6 +251,15 @@ export class AboutView {
     // The spare lines above have nowhere to go: they stay with the bunch, on the line under the title
     const belongs = position < 0 ? top : y;
     return middle + (top - middle) * rise + (belongs - top) * open;
+  };
+
+  /**
+   * The lines are held ruler straight while they fan out, so that it reads as one clean sweep,
+   * and are let back into their slow drift over a moment once they have all arrived.
+   */
+  private straightness = (): number => {
+    if (this.fanAt === Infinity) return 0;
+    return 1 - ease(clamp((performance.now() - this.fanAt - READY_AFTER) / 1500));
   };
 
   /** Whether the fan has finished, for things that wait for the lines to be in place. */

@@ -178,6 +178,9 @@ export class LineRenderer {
    * where to draw it. Null means every line is where it belongs.
    */
   stackDeal: ((position: number, y: number) => number) | null = null;
+  /** Asks how straight a page wants its stacked lines held: 1 ruler straight, 0 (or null) with their usual slow drift. */
+  stackStraightSource: (() => number) | null = null;
+  private stackStraight = 0;
   /** Where the dividers were when one stacked page handed over to another, and how far across the hand-over is. */
   private swapFrom: number[] = [];
   private readonly swapTween = new Tween();
@@ -264,6 +267,7 @@ export class LineRenderer {
     // A page that deals its lines out installs its own once it has opened
     if (on) {
       this.stackDeal = null;
+      this.stackStraightSource = null;
       this.stackLight = false;
     }
     const target = on ? 1 : 0;
@@ -280,6 +284,7 @@ export class LineRenderer {
    */
   swapStack(source: () => number[], duration = 1): void {
     this.stackDeal = null;
+    this.stackStraightSource = null;
     this.stackLight = false;
     this.swapFrom = this.stackYs.slice();
     this.stackSource = source;
@@ -463,6 +468,8 @@ export class LineRenderer {
     }
 
     this.updateCursorLight(dt);
+    const straight = this.stackStraightSource ? this.stackStraightSource() : 0;
+    this.stackStraight += (straight - this.stackStraight) * (1 - Math.exp(-dt * 5));
     this.advancePose(dt);
     this.ripples.update(dt);
     this.reaction.update(dt);
@@ -550,6 +557,7 @@ export class LineRenderer {
    * behind the text, and growing with distance on the spare lines above and below.
    */
   private stackDrift(lineIndex: number, amplitude: number, x: number): number {
+    amplitude *= 1 - this.stackStraight;
     const t = this.time;
     return (
       amplitude *
@@ -665,6 +673,19 @@ export class LineRenderer {
     return nearest;
   }
 
+  /** 1 when a page that deals its lines out has them all in one place, falling to 0 as they spread. */
+  private gatheredAmount(): number {
+    if (!this.stackDeal || this.stackAmount() === 0) return 0;
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = 0; i < this.numLines; i++) {
+      const y = this.stackSlot(i).y;
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+    }
+    return 1 - Math.min(Math.max((high - low - 12) / (this.height * 0.2), 0), 1);
+  }
+
   /** Pass `lights: false` to draw them later with `renderLights`, above other content. */
   render({ lights = true } = {}): void {
     const { ctx, width, height, pixelRatio } = this;
@@ -674,6 +695,7 @@ export class LineRenderer {
     this.prepareLight();
 
     const ridge = this.ridgeAmount();
+    const gather = this.gatheredAmount();
     for (let i = 0; i < this.numLines; i++) {
       const color = this.lineColor(i);
       const { rgb } = color;
@@ -690,7 +712,9 @@ export class LineRenderer {
         const slot = this.stackSlot(i);
         const scale = Math.max(height / 800, 0.5);
         const b = slot.divider;
-        alpha += (0.16 * slot.fade * (1 - b) + (0.34 + 0.4 * slot.glow) * b - alpha) * stack;
+        // While a page holds its lines straight, the spare lines step out of the way so only the rules move
+        const spare = slot.fade * (1 - this.stackStraight);
+        alpha += (0.16 * spare * (1 - b) + (0.34 + 0.4 * slot.glow) * b - alpha) * stack;
         width += ((1.1 * (1 - b) + (1.4 + 0.7 * slot.glow) * b) * scale - width) * stack;
       }
       const reveal = this.fanned(i);
@@ -699,7 +723,11 @@ export class LineRenderer {
       // stacked still hide a line almost completely, so fading it out would keep the lines
       // hidden for most of a transition and then pop them in. The ridges flatten as it
       // goes, so nothing overlaps by the time it is switched off.
-      this.drawLine(i, rgb, alpha, width, undefined, ridge > 0 && stack < 1 ? reveal : 0);
+      // A page that gathers all its lines onto one spot lets go of the fill as it does: there, each fill
+      // would wipe out the lines drawn before it. Every other hand-over keeps the fill as it always was.
+      const release = Math.min(Math.max((stack - 0.15) / 0.55, 0), 1);
+      const occlude = ridge > 0 && stack < 1 ? reveal * (1 - gather * release * release * (3 - 2 * release)) : 0;
+      this.drawLine(i, rgb, alpha, width, undefined, occlude);
       // Drawn straight after its line so that the lines in front of it still cover it
       this.lightLine(width, alpha, i / (this.numLines - 1), ridge);
       if (!this.ripples.isShaking(i)) continue;
