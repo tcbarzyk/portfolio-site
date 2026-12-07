@@ -1,0 +1,313 @@
+/* The projects page: rows between the background's own lines. The lines are drawn on
+   the canvas behind, following each row's edges, so nothing here draws a divider. */
+.projects-view {
+  --pv-gutter: max(24px, calc((100vw - 1120px) / 2));
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+}
+
+.projects-view.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.6s ease 0.35s, visibility 0s;
+}
+
+.pv-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--pv-gutter);
+  /* Lines that scroll up under the header fade out instead of cutting through it */
+  background: linear-gradient(var(--background) 60%, transparent);
+}
+
+.pv-back {
+  font-family: 'Oxanium', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.pv-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  color: var(--ink);
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.pv-back:hover,
+.pv-back:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.pv-back kbd {
+  font-family: 'Oxanium', sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  padding: 1px 6px;
+  border: 1px solid #5a6170;
+  border-radius: 3px;
+  color: var(--ink-soft);
+}
+
+.pv-scroll {
+  position: absolute;
+  inset: 72px 0 0 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: clamp(12px, 3vh, 40px) 0 8vh;
+  scrollbar-width: thin;
+  scrollbar-color: #394050 transparent;
+}
+
+.pv-stack {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pv-tab {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 3vw, 40px);
+  width: 100%;
+  box-sizing: border-box;
+  padding: clamp(16px, 2.8vh, 28px) var(--pv-gutter);
+  background: none;
+  border: 0;
+  color: var(--ink-soft);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: color 0.25s ease, background-color 0.25s ease;
+}
+
+.pv-num {
+  font-family: 'Oxanium', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--ink-faint);
+  transition: color 0.25s ease;
+}
+
+.pv-title {
+  margin-right: auto;
+  transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+  font-size: clamp(1.4rem, 2.6vw, 2.2rem);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+/* A plus that turns into a minus when its row is open */
+.pv-mark {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-faint);
+  transition: color 0.25s ease;
+}
+
+.pv-mark::before,
+.pv-mark::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  margin-top: -0.75px;
+  background: currentColor;
+  transition: transform 0.4s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.pv-mark::after {
+  transform: rotate(90deg);
+}
+
+.pv-row.open .pv-mark::after {
+  transform: rotate(0deg);
+}
+
+.pv-tab:hover,
+.pv-tab:focus-visible,
+.pv-row.open .pv-tab {
+  color: #fff;
+}
+
+.pv-tab:hover .pv-num,
+.pv-tab:focus-visible .pv-num,
+.pv-row.open .pv-num,
+.pv-tab:hover .pv-mark,
+.pv-tab:focus-visible .pv-mark,
+.pv-row.open .pv-mark {
+  color: var(--ink);
+}
+
+.pv-tab:focus-visible {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+/* The title leans in a little when it is the one under the cursor */
+.pv-tab:hover .pv-title,
+.pv-tab:focus-visible .pv-title {
+  transform: translateX(8px);
+}
+
+/* The drawer grows to its content, which pushes every row below it down */
+.pv-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.pv-row.open .pv-drawer {
+  grid-template-rows: 1fr;
+}
+
+.pv-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The content, kept clear of the lines above and below */
+.pv-panel {
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(24px, 4vw, 56px);
+  margin: 3px 0;
+  padding: clamp(24px, 4vh, 40px) var(--pv-gutter);
+}
+
+/* The parts of an open row arrive one after another, and leave together */
+.pv-image,
+.pv-text > * {
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.pv-row.open .pv-image,
+.pv-row.open .pv-text > * {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.55s ease calc(0.2s + var(--k, 0) * 70ms),
+    transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) calc(0.2s + var(--k, 0) * 70ms);
+}
+
+.pv-text > :nth-child(2) { --k: 1; }
+.pv-text > :nth-child(3) { --k: 2; }
+.pv-text > :nth-child(4) { --k: 3; }
+.pv-text > :nth-child(5) { --k: 4; }
+.pv-text > :nth-child(6) { --k: 5; }
+
+.pv-panel--image-right {
+  flex-direction: row-reverse;
+}
+
+.pv-image {
+  flex: 0 0 30%;
+}
+
+.pv-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.pv-text {
+  flex: 1;
+  min-width: 0;
+  max-width: 68ch;
+}
+
+.pv-text p {
+  margin: 0 0 1em;
+  font-size: clamp(0.95rem, 1.15vw, 1.05rem);
+  font-weight: 300;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+.pv-text strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pv-text a {
+  color: var(--ink);
+  text-decoration-color: #5a6170;
+  text-underline-offset: 3px;
+}
+
+.pv-text a.pv-link {
+  display: inline-block;
+  margin-top: 0.4em;
+  padding-bottom: 3px;
+  font-family: 'Oxanium', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border-bottom: 1px solid #5a6170;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.pv-text a.pv-link:hover,
+.pv-text a.pv-link:focus-visible {
+  color: #fff;
+  border-color: #fff;
+  outline: none;
+}
+
+@media (max-width: 720px) {
+  .pv-panel,
+  .pv-panel--image-right {
+    flex-direction: column;
+  }
+
+  .pv-image {
+    flex-basis: auto;
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .projects-view,
+  .projects-view.visible,
+  .pv-drawer,
+  .pv-title,
+  .pv-image,
+  .pv-text > *,
+  .pv-row.open .pv-image,
+  .pv-row.open .pv-text > *,
+  .pv-mark::before,
+  .pv-mark::after {
+    transition: none;
+  }
+}

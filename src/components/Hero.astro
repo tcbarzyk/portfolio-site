@@ -27,12 +27,14 @@
 
 <style is:global>
   @import '../styles/hero.css';
+  @import '../styles/projects.css';
 </style>
 
 <script>
   import { content } from '../data/content';
   import { LineRenderer } from '../lines/LineRenderer';
   import type { LineEffect } from '../lines/lineShapes';
+  import { ProjectsView } from './projectsView';
 
   const canvas = document.getElementById('topoCanvas') as HTMLCanvasElement;
   const heroContent = document.getElementById('heroContent')!;
@@ -59,7 +61,15 @@
       
       if (!isPanelOpen) {
         isPanelOpen = true;
-        
+
+        // Projects is a page of its own, with the background lines as its rows
+        if (sectionKey === 'projects') {
+          heroContent.classList.add('hidden');
+          heroContent.inert = true;
+          projectsView.open();
+          return;
+        }
+
         lines.setEffect(sectionEffects[sectionKey]);
         
         heroContent.classList.add('hidden');
@@ -83,6 +93,14 @@
   });
 
   const heroContainer = document.querySelector<HTMLElement>('.hero-container')!;
+  const projectsView = new ProjectsView(heroContainer, lines, canvas, () => {
+    isPanelOpen = false;
+    setTimeout(() => {
+      heroContent.classList.remove('hidden');
+      heroContent.inert = false;
+      document.querySelector<HTMLElement>('.nav-button[data-section="projects"]')?.focus();
+    }, 300);
+  });
   const playButton = document.getElementById('playButton') as HTMLButtonElement;
 
   playButton.addEventListener('click', async () => {

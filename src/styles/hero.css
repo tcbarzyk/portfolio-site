@@ -157,11 +157,11 @@
 }
 
 .hero-container.ready .title {
-  animation: fade-in 1.1s ease 1.5s forwards;
+  animation: fade-in 0.9s ease 0.8s forwards;
 }
 
 .hero-container.ready .button-group {
-  animation: fade-in 1s ease 2s forwards;
+  animation: fade-in 0.8s ease 1s forwards;
 }
 
 @keyframes fade-in {

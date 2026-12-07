@@ -16,6 +16,17 @@ const WAVE_SPEED = 0.6;
 const INTRO_FAN = 1.1;
 const INTRO_STAGGER = 0.03;
 const EFFECT_DURATION = 0.55;
+/** A stacked page: how far apart the spare lines above and below the rows sit, and how many it takes them to fade out. */
+const STACK_SPARE_GAP = 18;
+const STACK_SPARE_FADE = 20;
+/** The share of the spare lines that go above the rows; the rest fill the page below them. */
+const STACK_SPARE_ABOVE = 0.2;
+/** The ripple after a row opens: how far it swings in pixels, and how long it takes to reach each next line. */
+const STACK_RIPPLE = 3.5;
+const STACK_RIPPLE_LAG = 0.04;
+/** The drift of stacked lines, in pixels: on a divider, and added for each line away from the rows. */
+const STACK_DRIFT = 1.5;
+const STACK_DRIFT_SPREAD = 1.3;
 /** Horizontal distance between sampled points, in CSS pixels. */
 const SAMPLE_STEP = 3;
 /** The same in perspective, where distant points crowd together on screen. */
@@ -100,6 +111,23 @@ export class LineRenderer {
   private motion = 1;
   private readonly effectTween = new Tween();
 
+  /** 0 to 1: how far the lines have settled into the dividers of a stacked page. */
+  private stack = 0;
+  private stackFrom = 0;
+  private stackTarget = 0;
+  private readonly stackTween = new Tween();
+  /**
+   * Reports where the dividers between a page's rows are, top to bottom, in canvas
+   * pixels. Asked every frame while the lines are stacked, so the rows can move.
+   */
+  stackSource: (() => number[]) | null = null;
+  private stackYs: number[] = [];
+  /** How lit each divider is, easing toward what `setStackGlow` asks for. */
+  private stackGlow: number[] = [];
+  private stackGlowTarget: number[] = [];
+  /** Ripples running down the lines after a row opens or closes. */
+  private readonly stackKicks: { row: number; age: number; dir: number }[] = [];
+
   private fromPose: Pose;
   private toPose: Pose;
   private pose: Pose;
@@ -160,6 +188,31 @@ export class LineRenderer {
     this.render();
   }
 
+  /**
+   * Straighten the lines into the dividers of a page of rows (see `stackSource`), or
+   * let them go back to flowing. The lines that are not dividers fade out above and below.
+   */
+  setStack(on: boolean, duration = 0.9): void {
+    const target = on ? 1 : 0;
+    if (target === this.stackTarget) return;
+    this.stackFrom = this.stack;
+    this.stackTarget = target;
+    this.stackTween.restart(duration);
+  }
+
+  /**
+   * A row has just opened (or closed): send a small ripple down the lines below it,
+   * each one a moment after the last, so they settle into place instead of stopping dead.
+   */
+  stackKick(row: number, opening: boolean): void {
+    this.stackKicks.push({ row, age: 0, dir: opening ? 1 : -1 });
+  }
+
+  /** How lit each divider should be, 0 to 1, top to bottom. */
+  setStackGlow(targets: number[]): void {
+    this.stackGlowTarget = targets;
+  }
+
   setEffect(effect: LineEffect, duration = EFFECT_DURATION): void {
     if (effect === this.effect) return;
     this.effect = effect;
@@ -206,6 +259,17 @@ export class LineRenderer {
     const targetMotion = this.effect === 'wave' ? 1 : 0;
     this.motion = this.fromMotion + (targetMotion - this.fromMotion) * effectProgress;
 
+    this.stackTween.advance(dt);
+    this.stack = this.stackFrom + (this.stackTarget - this.stackFrom) * this.stackTween.value;
+    if (this.stack > 0 && this.stackSource) this.stackYs = this.stackSource();
+    for (const kick of this.stackKicks) kick.age += dt;
+    while (this.stackKicks.length && this.stackKicks[0].age > 1.8) this.stackKicks.shift();
+    const follow = 1 - Math.exp(-dt * 10);
+    for (let d = 0; d < this.stackYs.length; d++) {
+      const glow = this.stackGlow[d] ?? 0;
+      this.stackGlow[d] = glow + ((this.stackGlowTarget[d] ?? 0) - glow) * follow;
+    }
+
     this.advancePose(dt);
     this.ripples.update(dt);
     this.reaction.update(dt);
@@ -234,8 +298,52 @@ export class LineRenderer {
   private restingY(lineIndex: number): number {
     const usual = (lineIndex - this.pose.center) * this.pose.spacing;
     const ridge = this.ridgeAmount();
-    if (ridge === 0) return usual;
-    return usual + (ridgeRest(lineIndex, this.numLines, this.height) - this.height / 2 - usual) * ridge;
+    const base = ridge === 0 ? usual : usual + (ridgeRest(lineIndex, this.numLines, this.height) - this.height / 2 - usual) * ridge;
+    const stack = this.stackAmount();
+    if (stack === 0) return base;
+    return base + (this.stackSlot(lineIndex).y - this.height / 2 - base) * stack;
+  }
+
+  /** How much of the arrangement is a stacked page's dividers; 0 until the page has reported any. */
+  private stackAmount(): number {
+    return this.stackYs.length > 0 ? this.stack : 0;
+  }
+
+  /**
+   * Where a line goes on a stacked page. The middle lines are the dividers, each at
+   * the position the page reports; the rest queue up above and below, fading out.
+   */
+  private stackSlot(lineIndex: number): { y: number; divider: boolean; fade: number; glow: number; distance: number } {
+    const ys = this.stackYs;
+    const first = Math.max(0, Math.floor((this.numLines - ys.length) * STACK_SPARE_ABOVE));
+    const d = lineIndex - first;
+    // A ripple from an opening row reaches each line below it a little after the one before
+    let ripple = 0;
+    for (const kick of this.stackKicks) {
+      const lag = (d - kick.row - 1) * STACK_RIPPLE_LAG;
+      if (d <= kick.row || kick.age <= lag) continue;
+      const u = kick.age - lag;
+      ripple += kick.dir * Math.exp(-u * 4.5) * Math.sin(u * 13);
+    }
+    ripple *= STACK_RIPPLE * Math.max(this.height / 800, 0.5);
+    if (d >= 0 && d < ys.length) return { y: ys[d] + ripple, divider: true, fade: 1, glow: this.stackGlow[d] ?? 0, distance: 0 };
+    const above = d < 0;
+    const distance = above ? -d : d - ys.length + 1;
+    const fade = Math.max(0, 1 - distance / STACK_SPARE_FADE) ** 1.5;
+    const y = (above ? ys[0] - distance * STACK_SPARE_GAP : ys[ys.length - 1] + distance * STACK_SPARE_GAP) + ripple;
+    return { y, divider: false, fade, glow: 0, distance };
+  }
+
+  /**
+   * Slow drift along a stacked line: barely there on the dividers, which sit right
+   * behind the text, and growing with distance on the spare lines above and below.
+   */
+  private stackDrift(lineIndex: number, amplitude: number, x: number): number {
+    const t = this.time;
+    return (
+      amplitude *
+      (0.6 * Math.sin(x * 0.0045 + t * 0.9 + lineIndex * 0.8) + 0.4 * Math.sin(x * 0.0019 - t * 0.55 + lineIndex * 1.9))
+    );
   }
 
   /**
@@ -365,9 +473,20 @@ export class LineRenderer {
         alpha += (ridgeAlpha(depth) - alpha) * ridge;
         width += (ridgeWidth(depth, height) - width) * ridge;
       }
+      const stack = this.stackAmount();
+      if (stack > 0) {
+        const slot = this.stackSlot(i);
+        const scale = Math.max(height / 800, 0.5);
+        alpha += ((slot.divider ? 0.34 + 0.4 * slot.glow : 0.16 * slot.fade) - alpha) * stack;
+        width += ((slot.divider ? 1.4 + 0.7 * slot.glow : 1.1) * scale - width) * stack;
+      }
       const reveal = this.fanned(i);
       alpha *= reveal;
-      this.drawLine(i, rgb, alpha, width, undefined, ridge * reveal);
+      // The fill that hides lines behind a ridge is all or nothing. Forty faint fills
+      // stacked still hide a line almost completely, so fading it out would keep the lines
+      // hidden for most of a transition and then pop them in. The ridges flatten as it
+      // goes, so nothing overlaps by the time it is switched off.
+      this.drawLine(i, rgb, alpha, width, undefined, ridge > 0 && stack < 1 ? reveal : 0);
       if (!this.ripples.isShaking(i)) continue;
       // The eye sees a fast string as a blur between its two extremes
       for (const side of [-1, 1]) {
@@ -511,13 +630,20 @@ export class LineRenderer {
     };
     const field = { x: 0, y: 0 };
     const fan = this.fanned(lineIndex);
+    const stack = this.stackAmount();
+    const calm = 1 - stack;
+    const drift =
+      stack > 0
+        ? stack * (STACK_DRIFT + STACK_DRIFT_SPREAD * this.stackSlot(lineIndex).distance) * Math.max(this.height / 800, 0.5)
+        : 0;
     let count = 0;
     for (let along = from; ; ) {
       const clamped = Math.min(along, half);
       wave.x = clamped + this.width / 2;
       field.x = clamped;
       // pointOnLine leaves ripples out, so notes and rings stay steady
-      field.y = fan * (restingY + lineOffset(wave, this.weights) + (displace ? displace(clamped) : 0));
+      const sway = drift === 0 ? 0 : this.stackDrift(lineIndex, drift, wave.x);
+      field.y = fan * (restingY + lineOffset(wave, this.weights) * calm + sway + (displace ? displace(clamped) : 0));
       if (tilt === 0) {
         x[count] = field.x;
         y[count] = field.y;
