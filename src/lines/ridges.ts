@@ -22,6 +22,8 @@ export const RIDGE = {
   ceiling: 130,
   /** How much taller the nearest ridge is than the farthest. */
   depth: 0.5,
+  /** How much the lowest ridges are calmed, so the front of the fabric does not heave up. */
+  nearCalm: 0.55,
   /** The share of the window's height the ridges rest in, around the middle. */
   band: 0.5,
   /** Drift speed, in wave time per second of the lines' own clock. */
@@ -158,7 +160,8 @@ export function ridgeOffset(point: LinePoint): number {
   const t = time * RIDGE.speed;
   const depth = lineIndex / (numLines - 1);
   const scale = height / 800;
-  const lean = 0.4 + RIDGE.depth * depth;
+  // Nearer ridges stand taller, except the last few, which settle back down
+  const lean = (0.4 + RIDGE.depth * depth) * (1 - RIDGE.nearCalm * smooth((depth - 0.5) / 0.5));
 
   const along = x / 1000 / RIDGE.scale;
   const across = depth / RIDGE.coherence;

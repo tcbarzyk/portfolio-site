@@ -12,6 +12,9 @@ export interface LineRendererOptions {
 
 /** Wave time units per second (matches the original 0.01 per frame at 60 fps). */
 const WAVE_SPEED = 0.6;
+/** The intro: how long each line takes to fan out, and how much later each one starts. */
+const INTRO_FAN = 1.1;
+const INTRO_STAGGER = 0.03;
 const EFFECT_DURATION = 0.55;
 /** Horizontal distance between sampled points, in CSS pixels. */
 const SAMPLE_STEP = 3;
@@ -85,6 +88,9 @@ export class LineRenderer {
   private height = 0;
   private pixelRatio = 1;
   private time = 0;
+  /** Seconds into the intro, or null once it is over (or if it never played). */
+  private intro: number | null = null;
+  private introDone: (() => void) | null = null;
 
   private effect: LineEffect = 'wave';
   private fromWeights: EffectWeights = pureWeights('wave');
@@ -125,6 +131,22 @@ export class LineRenderer {
     this.fromPose = this.pose;
     this.toPose = this.pose;
     this.resize();
+  }
+
+  /**
+   * Start with no lines showing, then fan them out into place one after another.
+   * Resolves once every line is in place.
+   */
+  playIntro(): Promise<void> {
+    this.intro = 0;
+    return new Promise((resolve) => (this.introDone = resolve));
+  }
+
+  /** 0 to 1: how far a line has settled into place during the intro. */
+  private fanned(lineIndex: number): number {
+    if (this.intro === null) return 1;
+    const progress = Math.min(Math.max((this.intro - lineIndex * INTRO_STAGGER) / INTRO_FAN, 0), 1);
+    return 1 - (1 - progress) ** 3;
   }
 
   /** Match the backing store to the canvas's displayed size and pixel density. */
@@ -187,6 +209,14 @@ export class LineRenderer {
     this.advancePose(dt);
     this.ripples.update(dt);
     this.reaction.update(dt);
+    if (this.intro !== null) {
+      this.intro += dt;
+      if (this.intro > INTRO_FAN + INTRO_STAGGER * this.numLines) {
+        this.intro = null;
+        this.introDone?.();
+        this.introDone = null;
+      }
+    }
 
     this.time += dt * WAVE_SPEED * this.motion;
   }
@@ -335,7 +365,9 @@ export class LineRenderer {
         alpha += (ridgeAlpha(depth) - alpha) * ridge;
         width += (ridgeWidth(depth, height) - width) * ridge;
       }
-      this.drawLine(i, rgb, alpha, width, undefined, ridge);
+      const reveal = this.fanned(i);
+      alpha *= reveal;
+      this.drawLine(i, rgb, alpha, width, undefined, ridge * reveal);
       if (!this.ripples.isShaking(i)) continue;
       // The eye sees a fast string as a blur between its two extremes
       for (const side of [-1, 1]) {
@@ -478,13 +510,14 @@ export class LineRenderer {
       reaction: this.reaction,
     };
     const field = { x: 0, y: 0 };
+    const fan = this.fanned(lineIndex);
     let count = 0;
     for (let along = from; ; ) {
       const clamped = Math.min(along, half);
       wave.x = clamped + this.width / 2;
       field.x = clamped;
       // pointOnLine leaves ripples out, so notes and rings stay steady
-      field.y = restingY + lineOffset(wave, this.weights) + (displace ? displace(clamped) : 0);
+      field.y = fan * (restingY + lineOffset(wave, this.weights) + (displace ? displace(clamped) : 0));
       if (tilt === 0) {
         x[count] = field.x;
         y[count] = field.y;

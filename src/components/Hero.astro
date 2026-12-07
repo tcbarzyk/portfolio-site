@@ -5,15 +5,17 @@
 <div class="hero-container">
   <canvas id="topoCanvas"></canvas>
   <div class="hero-content" id="heroContent">
-    <h1 class="name">TEDDY BARZYK</h1>
-    <p class="title">Full-Stack Engineer</p>
-    <div class="button-group">
-      <button class="nav-button" data-section="about">About Me</button>
-      <button class="nav-button" data-section="resume">Resume</button>
-      <button class="nav-button" data-section="projects">Projects</button>
-      <button class="nav-button" data-section="contact">Contact</button>
-      <button class="nav-button play-button" id="playButton" type="button"><span aria-hidden="true">▶</span> Play</button>
+    <div class="name-block">
+      <h1 class="name">TEDDY BARZYK</h1>
+      <p class="title">Full-Stack Engineer</p>
     </div>
+    <nav class="button-group" aria-label="Sections">
+      <button class="nav-button" data-section="about" type="button"><kbd>1</kbd><span>About Me</span></button>
+      <button class="nav-button" data-section="resume" type="button"><kbd>2</kbd><span>Resume</span></button>
+      <button class="nav-button" data-section="projects" type="button"><kbd>3</kbd><span>Projects</span></button>
+      <button class="nav-button" data-section="contact" type="button"><kbd>4</kbd><span>Contact</span></button>
+      <button class="nav-button play-button" id="playButton" type="button"><kbd>5</kbd><span>Play</span></button>
+    </nav>
   </div>
   <div class="content-panel" id="contentPanel">
     <button class="close-button" id="closeButton">×</button>
@@ -50,8 +52,8 @@
 
   // Button interactions
   navButtons.forEach(button => {
-    button.addEventListener('click', (e) => {
-      const section = (e.target as HTMLElement).dataset.section!;
+    button.addEventListener('click', () => {
+      const section = (button as HTMLElement).dataset.section!;
       const sectionKey = section as keyof typeof content;
       const sectionContent = content[sectionKey];
       
@@ -119,6 +121,22 @@
     lines.reaction.pulse(event.clientX - left, event.clientY - top);
   });
 
+  // Number keys pick a section, in the order of the buttons
+  const choices = Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-button'));
+  window.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    if (isPanelOpen || heroContent.inert || heroContent.classList.contains('hidden')) return;
+    choices[Number(event.key) - 1]?.click();
+  });
+
   window.addEventListener('resize', () => lines.resize());
+  // The lines fan out when the page loads and the name starts arriving partway through.
+  // Motion turned down skips all of it.
+  const reveal = () => heroContainer.classList.add('ready');
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) reveal();
+  else {
+    void lines.playIntro();
+    setTimeout(reveal, 900);
+  }
   lines.start();
 </script>
