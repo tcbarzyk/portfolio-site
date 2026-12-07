@@ -135,6 +135,9 @@ export class LineRenderer {
    */
   stackSource: (() => number[]) | null = null;
   private stackYs: number[] = [];
+  /** Where the dividers were when one stacked page handed over to another, and how far across the hand-over is. */
+  private swapFrom: number[] = [];
+  private readonly swapTween = new Tween();
   /** How lit each divider is, easing toward what `setStackGlow` asks for. */
   private stackGlow: number[] = [];
   private stackGlowTarget: number[] = [];
@@ -220,6 +223,17 @@ export class LineRenderer {
   }
 
   /**
+   * Hand the stacked lines from one page of rows to another (`source` is the new page's),
+   * gliding each line from where it is to its place on the new page, with no trip back to
+   * waves in between.
+   */
+  swapStack(source: () => number[], duration = 1): void {
+    this.swapFrom = this.stackYs.slice();
+    this.stackSource = source;
+    this.swapTween.restart(duration);
+  }
+
+  /**
    * The contact card is coming out of (or going back into) a slot in the fabric at
    * `slot`, in canvas pixels (`y` is the slot itself, `centerY` the middle of the card): the
    * lines part around it and the waves settle, most of all around the card. Pass null
@@ -298,6 +312,7 @@ export class LineRenderer {
 
     this.pocketTween.advance(dt);
     this.pocket = this.pocketFrom + (this.pocketTarget - this.pocketFrom) * this.pocketTween.value;
+    this.swapTween.advance(dt);
     this.stackTween.advance(dt);
     this.stack = this.stackFrom + (this.stackTarget - this.stackFrom) * this.stackTween.value;
     if (this.stack > 0 && this.stackSource) this.stackYs = this.stackSource();
@@ -352,10 +367,31 @@ export class LineRenderer {
    * Where a line goes on a stacked page. The middle lines are the dividers, each at
    * the position the page reports; the rest queue up above and below, fading out.
    */
-  private stackSlot(lineIndex: number): { y: number; divider: boolean; fade: number; glow: number; distance: number } {
-    const ys = this.stackYs;
+  private stackLayout(ys: number[], lineIndex: number): { y: number; divider: boolean; fade: number; distance: number; d: number } {
     const first = Math.max(0, Math.floor((this.numLines - ys.length) * STACK_SPARE_ABOVE));
     const d = lineIndex - first;
+    if (d >= 0 && d < ys.length) return { y: ys[d], divider: true, fade: 1, distance: 0, d };
+    const above = d < 0;
+    const distance = above ? -d : d - ys.length + 1;
+    const fade = Math.max(0, 1 - distance / STACK_SPARE_FADE) ** 1.5;
+    const y = above ? ys[0] - distance * STACK_SPARE_GAP : ys[ys.length - 1] + distance * STACK_SPARE_GAP;
+    return { y, divider: false, fade, distance, d };
+  }
+
+  private stackSlot(lineIndex: number): { y: number; divider: number; fade: number; glow: number; distance: number } {
+    const here = this.stackLayout(this.stackYs, lineIndex);
+    const d = here.d;
+    let { y, fade, distance } = here;
+    let divider = here.divider ? 1 : 0;
+    // Partway through a hand-over, each line is between its old place and its new one
+    const across = this.swapFrom.length > 0 ? this.swapTween.value : 1;
+    if (across < 1) {
+      const was = this.stackLayout(this.swapFrom, lineIndex);
+      y = was.y + (y - was.y) * across;
+      fade = was.fade + (fade - was.fade) * across;
+      distance = was.distance + (distance - was.distance) * across;
+      divider = (was.divider ? 1 : 0) + (divider - (was.divider ? 1 : 0)) * across;
+    }
     // A ripple from an opening row reaches each line below it a little after the one before
     let ripple = 0;
     for (const kick of this.stackKicks) {
@@ -365,12 +401,7 @@ export class LineRenderer {
       ripple += kick.dir * Math.exp(-u * 4.5) * Math.sin(u * 13);
     }
     ripple *= STACK_RIPPLE * Math.max(this.height / 800, 0.5);
-    if (d >= 0 && d < ys.length) return { y: ys[d] + ripple, divider: true, fade: 1, glow: this.stackGlow[d] ?? 0, distance: 0 };
-    const above = d < 0;
-    const distance = above ? -d : d - ys.length + 1;
-    const fade = Math.max(0, 1 - distance / STACK_SPARE_FADE) ** 1.5;
-    const y = (above ? ys[0] - distance * STACK_SPARE_GAP : ys[ys.length - 1] + distance * STACK_SPARE_GAP) + ripple;
-    return { y, divider: false, fade, glow: 0, distance };
+    return { y: y + ripple, divider, fade, glow: here.divider ? (this.stackGlow[d] ?? 0) : 0, distance };
   }
 
   /**
@@ -516,8 +547,9 @@ export class LineRenderer {
       if (stack > 0) {
         const slot = this.stackSlot(i);
         const scale = Math.max(height / 800, 0.5);
-        alpha += ((slot.divider ? 0.34 + 0.4 * slot.glow : 0.16 * slot.fade) - alpha) * stack;
-        width += ((slot.divider ? 1.4 + 0.7 * slot.glow : 1.1) * scale - width) * stack;
+        const b = slot.divider;
+        alpha += (0.16 * slot.fade * (1 - b) + (0.34 + 0.4 * slot.glow) * b - alpha) * stack;
+        width += ((1.1 * (1 - b) + (1.4 + 0.7 * slot.glow) * b) * scale - width) * stack;
       }
       const reveal = this.fanned(i);
       alpha *= reveal;

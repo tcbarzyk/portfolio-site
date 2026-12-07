@@ -1,23 +1,11 @@
 import { about } from './about';
 import { contact } from './contact';
 import { projects } from './projects';
-import { resume } from './resume';
 
 export const content = {
   about: {
     title: 'About Me',
     html: about.paragraphs.map(p => `<p>${p}</p>`).join('\n      ')
-  },
-  resume: {
-    title: 'Resume',
-    html: `
-      <div class="resume-frame">
-        <iframe src="${resume.pdfPath}#toolbar=0&navpanes=0&view=FitH" title="Resume PDF"></iframe>
-      </div>
-      <a class="download-button" href="${resume.pdfPath}" download>
-        Download PDF
-      </a>
-    `
   },
   projects: {
     title: 'Projects',

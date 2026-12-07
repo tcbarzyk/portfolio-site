@@ -40,7 +40,8 @@
   pointer-events: none;
 }
 
-.hero-container.in-view .button-group {
+/* Only the buttons take clicks: the backing behind them must not block the page under it */
+.hero-container.in-view .nav-button {
   pointer-events: auto;
 }
 
@@ -76,12 +77,14 @@
 
 /* With the card over a page, the page steps back like the fabric does */
 .hero-container.page-open.contact-open .projects-view.visible,
+.hero-container.page-open.contact-open .experience-view.visible,
 .hero-container.page-open.contact-open .content-panel.visible {
   opacity: 0.2;
   transition: opacity 0.5s ease;
 }
 
-.hero-container.page-open.contact-open .pv-header {
+.hero-container.page-open.contact-open .pv-header,
+.hero-container.page-open.contact-open .xv-header {
   opacity: 0;
 }
 

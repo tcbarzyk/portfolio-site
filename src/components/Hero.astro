@@ -11,7 +11,7 @@
     </div>
     <nav class="button-group" aria-label="Sections">
       <button class="nav-button" data-section="about" type="button"><kbd>1</kbd><span>About Me</span></button>
-      <button class="nav-button" data-section="resume" type="button"><kbd>2</kbd><span>Resume</span></button>
+      <button class="nav-button" data-section="experience" type="button"><kbd>2</kbd><span>Experience</span></button>
       <button class="nav-button" data-section="projects" type="button"><kbd>3</kbd><span>Projects</span></button>
       <button class="nav-button" data-section="contact" type="button"><kbd>4</kbd><span>Contact</span></button>
       <button class="nav-button play-button" id="playButton" type="button"><kbd>5</kbd><span>Play</span></button>
@@ -28,6 +28,7 @@
 <style is:global>
   @import '../styles/hero.css';
   @import '../styles/projects.css';
+  @import '../styles/experience.css';
   @import '../styles/contact.css';
 </style>
 
@@ -36,6 +37,7 @@
   import { LineRenderer } from '../lines/LineRenderer';
   import type { LineEffect } from '../lines/lineShapes';
   import { ProjectsView } from './projectsView';
+  import { ExperienceView } from './experienceView';
   import { ContactView } from './contactView';
 
   const canvas = document.getElementById('topoCanvas') as HTMLCanvasElement;
@@ -48,11 +50,11 @@
   const navButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-button'));
 
   const lines = new LineRenderer(canvas);
-  const panelEffects: Record<'about' | 'resume', LineEffect> = { about: 'straight', resume: 'split' };
-  type Section = 'about' | 'resume' | 'projects' | 'contact' | 'play';
+  const panelEffects: Record<'about', LineEffect> = { about: 'straight' };
+  type Section = 'about' | 'experience' | 'projects' | 'contact' | 'play';
 
   /** Which page is open. The card is separate: it can sit over any of them. */
-  let current: 'home' | 'about' | 'resume' | 'projects' = 'home';
+  let current: 'home' | 'about' | 'experience' | 'projects' = 'home';
   let gameOpen = false;
   /** Opens once the page that is closing has gone. */
   let pending: (() => void) | null = null;
@@ -62,10 +64,33 @@
   let lastNav: Section | null = null;
   const cardOpen = () => heroContainer.classList.contains('contact-open');
 
+  // Each page has its own address, kept in step as you move around, so links and the
+  // back button work. The nav lights the button for whatever is open.
+  const paths: Record<string, string> = { about: '/about', experience: '/experience', projects: '/projects', contact: '/contact' };
+  const names: Record<string, string> = { about: 'About', experience: 'Experience', projects: 'Projects', contact: 'Contact' };
+  const here = () => location.pathname.replace(/\/+$/, '') || '/';
+  const sectionFor = (path: string): 'home' | 'about' | 'experience' | 'projects' | 'contact' => {
+    const name = path.replace(/^\/|\/+$/g, '');
+    return name in paths ? (name as 'about' | 'experience' | 'projects' | 'contact') : 'home';
+  };
+  const refresh = (syncUrl = true) => {
+    const active = cardOpen() ? 'contact' : current === 'home' ? null : current;
+    navButtons.forEach((button) => {
+      const on = button.dataset.section === active;
+      button.classList.toggle('active', on);
+      if (on) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
+    document.title = active ? `${names[active]} · tcbarzyk.dev` : 'tcbarzyk.dev';
+    if (!syncUrl) return;
+    const path = active ? paths[active] : '/';
+    if (here() !== path) history.pushState(active === 'contact' ? { card: true } : {}, '', path);
+  };
+
   // Anything but the home page takes the name away and keeps the nav, which is always there
   // (except in the game). `page-open` is for a page behind it, which gives the nav a backing.
   const settleHome = () => {
-    if (current !== 'home' || cardOpen() || switching) return;
+    if (current !== 'home' || cardOpen() || switching || gameOpen) return;
     heroContainer.classList.remove('in-view', 'page-open');
     if (lastNav) document.querySelector<HTMLElement>(`.nav-button[data-section="${lastNav}"]`)?.focus();
   };
@@ -75,6 +100,7 @@
     const next = pending;
     pending = null;
     if (next) {
+      refresh(false);
       switching = true;
       setTimeout(() => {
         switching = false;
@@ -82,18 +108,25 @@
       }, 500);
       return;
     }
+    refresh();
     setTimeout(settleHome, 300);
   };
 
   const projectsView = new ProjectsView(heroContainer, lines, canvas, leaveView);
+  const experienceView = new ExperienceView(heroContainer, lines, canvas, leaveView);
 
-  const openSection = (section: 'about' | 'resume' | 'projects') => {
+  const openSection = (section: 'about' | 'experience' | 'projects') => {
     current = section;
     lastNav = section;
     heroContainer.classList.add('in-view', 'page-open');
-    // Projects is a page of its own, with the background lines as its rows
+    refresh();
+    // Projects and experience are pages of their own, with the background lines as their rows
     if (section === 'projects') {
       projectsView.open();
+      return;
+    }
+    if (section === 'experience') {
+      experienceView.open();
       return;
     }
     lines.setEffect(panelEffects[section]);
@@ -104,7 +137,7 @@
   };
 
   const closePanel = () => {
-    if (current !== 'about' && current !== 'resume') return;
+    if (current !== 'about') return;
     lines.setEffect('wave');
     contentPanel.classList.remove('visible');
     leaveView();
@@ -113,12 +146,14 @@
 
   const closeCurrent = () => {
     if (current === 'projects') projectsView.close();
+    else if (current === 'experience') experienceView.close();
     else closePanel();
   };
 
   // The page underneath can't be reached while the card is over it
   const suspendPage = (on: boolean) => {
     projectsView.suspend(on);
+    experienceView.suspend(on);
     contentPanel.inert = on;
   };
 
@@ -126,6 +161,11 @@
     heroContainer.classList.remove('contact-open');
     const go = afterCard;
     afterCard = null;
+    // Opening the card added an address; going back removes it again
+    if (history.state?.card) {
+      history.back();
+      refresh(false);
+    } else refresh(!go);
     // Wait until the card is nearly back in the fabric before anything else moves
     setTimeout(() => {
       suspendPage(false);
@@ -137,6 +177,7 @@
   const openCard = () => {
     lastNav = 'contact';
     heroContainer.classList.add('in-view', 'contact-open');
+    refresh();
     // Let go of whatever the cursor was doing to the lines
     lines.reaction.leave();
     lines.reaction.ripples.length = 0;
@@ -145,27 +186,27 @@
   };
 
   const launchGame = async () => {
-    if (playButton.disabled) return;
+    if (playButton.disabled || gameOpen) return;
+    gameOpen = true;
     playButton.disabled = true;
+    // The home page starts fading away at once, while the game loads
+    heroContent.classList.add('hidden');
+    heroContent.inert = true;
+    const leaveGame = () => {
+      gameOpen = false;
+      heroContent.classList.remove('hidden');
+      heroContent.inert = false;
+      playButton.disabled = false;
+      // Whatever was open when the game started has been put away, so the name can return
+      settleHome();
+    };
     try {
       // Loaded on demand so visitors who don't play never download the game
       const { LevelSelect } = await import('../game/LevelSelect');
-      gameOpen = true;
-      heroContent.classList.add('hidden');
-      heroContent.inert = true;
-      new LevelSelect({
-        container: heroContainer,
-        lines,
-        onClose: () => {
-          gameOpen = false;
-          heroContent.classList.remove('hidden');
-          heroContent.inert = false;
-          playButton.disabled = false;
-        },
-      }).show();
+      new LevelSelect({ container: heroContainer, lines, onClose: leaveGame }).show();
     } catch (error) {
       console.error(error);
-      playButton.disabled = false;
+      leaveGame();
     }
   };
 
@@ -179,11 +220,32 @@
     }
     // Anything else sends the card away first
     if (cardOpen()) {
-      afterCard = () => goTo(section);
+      // Choosing the page that is already behind the card just puts the card away
+      if (section !== current) afterCard = () => goTo(section);
       contactView.close();
       return;
     }
-    if (section === current) return;
+    // Choosing the page that is open closes it
+    if (section === current) {
+      closeCurrent();
+      return;
+    }
+    // Between the two stacked pages the lines stay straight and glide across
+    const stacked = { projects: projectsView, experience: experienceView } as const;
+    if (current in stacked && section in stacked) {
+      stacked[current as keyof typeof stacked].close(true);
+      current = section as keyof typeof stacked;
+      lastNav = section;
+      stacked[current].open(true);
+      refresh();
+      return;
+    }
+    // Play doesn't wait for the page to finish closing: both fade away together
+    if (section === 'play' && current !== 'home') {
+      closeCurrent();
+      void launchGame();
+      return;
+    }
     if (current !== 'home') {
       pending = () => goTo(section);
       closeCurrent();
@@ -219,14 +281,37 @@
     navButtons[Number(event.key) - 1]?.click();
   });
 
+  // Show whatever an address asks for: from the back button, or from arriving on it
+  const showRoute = (path: string) => {
+    const target = sectionFor(path);
+    if (target === 'contact') {
+      if (!cardOpen()) openCard();
+      return;
+    }
+    if (cardOpen()) {
+      if (target !== current) afterCard = () => showRoute(path);
+      contactView.close();
+      return;
+    }
+    if (target === current) return;
+    if (target === 'home') closeCurrent();
+    else goTo(target);
+  };
+  window.addEventListener('popstate', () => showRoute(here()));
+
   window.addEventListener('resize', () => lines.resize());
   // The lines fan out when the page loads and the name starts arriving partway through.
   // Motion turned down skips all of it.
   const reveal = () => heroContainer.classList.add('ready');
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) reveal();
-  else {
-    void lines.playIntro();
+  const arrivedOn = sectionFor(here());
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    reveal();
+    if (arrivedOn !== 'home') setTimeout(() => showRoute(here()), 0);
+  } else {
+    const intro = lines.playIntro();
     setTimeout(reveal, 900);
+    // Arriving on a page's own address: let the lines fan out, then open it
+    if (arrivedOn !== 'home') void intro.then(() => setTimeout(() => showRoute(here()), 150));
   }
   lines.start();
 </script>

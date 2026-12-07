@@ -1,0 +1,522 @@
+/* The experience page: a timeline drawn like a piano roll. Each lane sits between two of the
+   background's own lines (drawn on the canvas behind, following the lane's edges), each role
+   is a bar along it, and a playhead marks today. */
+.experience-view {
+  --xv-gutter: max(24px, calc((100vw - 1120px) / 2));
+  --xv-key: 190px;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+}
+
+.experience-view.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.6s ease 0.35s, visibility 0s;
+}
+
+.xv-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--xv-gutter);
+  /* Lines that scroll up under the header fade out instead of cutting through it */
+  background: linear-gradient(var(--background) 60%, transparent);
+  transition: opacity 0.4s ease;
+}
+
+.xv-back,
+.xv-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  margin: 0;
+  color: var(--ink);
+  font-family: 'Oxanium', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.xv-download {
+  color: var(--ink-soft);
+}
+
+.xv-back:hover,
+.xv-back:focus-visible,
+.xv-download:hover,
+.xv-download:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.xv-back kbd {
+  font-family: 'Oxanium', sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  padding: 1px 6px;
+  border: 1px solid #5a6170;
+  border-radius: 3px;
+  color: var(--ink-soft);
+}
+
+.xv-scroll {
+  position: absolute;
+  inset: 72px 0 0 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  /* Room at the bottom for the nav, which stays over the page */
+  padding-bottom: calc(8vh + 80px);
+  scrollbar-width: thin;
+  scrollbar-color: #394050 transparent;
+}
+
+.xv-board {
+  position: relative;
+  /* Centred up and down when it is shorter than the page */
+  margin: auto 0;
+  padding: 0 var(--xv-gutter);
+}
+
+/* The ruler, the bar lines and the playhead, over the track side of every lane */
+.xv-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--xv-gutter) + var(--xv-key));
+  right: var(--xv-gutter);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.xv-axis {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+}
+
+.xv-year {
+  position: absolute;
+  top: 14px;
+  padding-left: 8px;
+  font-family: 'Oxanium', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--ink-faint);
+}
+
+.xv-ticks {
+  position: absolute;
+  top: 24px;
+  bottom: 0;
+  left: 0;
+  right: 0;
+}
+
+.xv-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(242, 242, 242, 0.05);
+}
+
+.xv-tick--year {
+  background: rgba(242, 242, 242, 0.14);
+}
+
+.xv-now {
+  position: absolute;
+  top: 24px;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.25);
+}
+
+.xv-now span {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Oxanium', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.xv-lanes {
+  list-style: none;
+  margin: 44px 0 0;
+  padding: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.xv-main {
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: var(--xv-key) 1fr;
+  align-items: center;
+  height: clamp(96px, 15vh, 128px);
+}
+
+.xv-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  color: var(--ink-soft);
+  transition: color 0.25s ease;
+}
+
+.xv-org {
+  font-size: 1.15rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.xv-kind {
+  font-family: 'Oxanium', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.xv-lane:hover .xv-name,
+.xv-name:focus-visible,
+.xv-lane.open .xv-name {
+  color: #fff;
+}
+
+.xv-track {
+  position: relative;
+  height: 100%;
+}
+
+/* A role: a bar from when it started to when it ends */
+.xv-bar {
+  position: absolute;
+  top: 50%;
+  height: 48px;
+  min-width: 14px;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  background: rgba(242, 242, 242, 0.08);
+  border: 1px solid rgba(242, 242, 242, 0.3);
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+}
+
+.xv-bar-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xv-bar.underway {
+  background: rgba(242, 242, 242, 0.17);
+  border-color: rgba(242, 242, 242, 0.6);
+  color: #fff;
+}
+
+/* Not started yet: an outline, as if it were still to be played */
+.xv-bar.upcoming {
+  background: transparent;
+  border-style: dashed;
+  border-color: rgba(242, 242, 242, 0.32);
+  color: var(--ink-faint);
+}
+
+.xv-lane:hover .xv-bar,
+.xv-bar:focus-visible {
+  background: rgba(242, 242, 242, 0.15);
+  border-color: rgba(242, 242, 242, 0.55);
+  color: #fff;
+}
+
+.xv-lane:hover .xv-bar.upcoming,
+.xv-bar.upcoming:focus-visible {
+  background: rgba(242, 242, 242, 0.05);
+}
+
+.xv-bar.lit,
+.xv-bar.lit:hover {
+  background: rgba(242, 242, 242, 0.27);
+  border-color: rgba(255, 255, 255, 0.85);
+  color: #fff;
+}
+
+/* The name of a bar too short to hold it sits beside it */
+.xv-cap {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--ink-faint);
+  pointer-events: none;
+  transition: color 0.25s ease;
+}
+
+.xv-cap--after {
+  margin-left: 14px;
+}
+
+.xv-cap--before {
+  margin-right: 14px;
+}
+
+.xv-lane:hover .xv-cap,
+.xv-lane.open .xv-cap {
+  color: var(--ink);
+}
+
+/* The drawer grows to its content, which pushes every lane below it down */
+.xv-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.xv-lane.open .xv-drawer {
+  grid-template-rows: 1fr;
+}
+
+.xv-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The detail, kept clear of the lines above and below and lined up with the bars */
+.xv-detail {
+  margin: 3px 0;
+  padding: clamp(18px, 3vh, 32px) 0 clamp(22px, 3.5vh, 38px) var(--xv-key);
+  max-width: 62ch;
+  box-sizing: content-box;
+}
+
+/* The parts arrive one after another, and leave together */
+.xv-detail > * {
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.xv-lane.open .xv-detail > * {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.55s ease calc(0.2s + var(--k, 0) * 70ms),
+    transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) calc(0.2s + var(--k, 0) * 70ms);
+}
+
+.xv-detail > :nth-child(2) { --k: 1; }
+.xv-detail > :nth-child(3) { --k: 2; }
+.xv-detail > :nth-child(4) { --k: 3; }
+.xv-detail > :nth-child(5) { --k: 4; }
+
+.xv-blurb {
+  margin: 0 0 1.1em;
+  font-size: clamp(0.95rem, 1.15vw, 1.05rem);
+  font-weight: 300;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+.xv-steps,
+.xv-bullets,
+.xv-tags {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.xv-step {
+  padding: 10px 0 10px 16px;
+  border-left: 1px solid rgba(242, 242, 242, 0.18);
+  transition: border-color 0.3s ease, opacity 0.3s ease;
+}
+
+.xv-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+
+.xv-step-title {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.xv-step-dates {
+  font-family: 'Oxanium', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.xv-step p {
+  margin: 4px 0 0;
+  font-size: 0.95rem;
+  font-weight: 300;
+  line-height: 1.65;
+  color: var(--ink-soft);
+}
+
+/* When one role was picked, the others step back */
+.xv-lane.has-lit .xv-step {
+  opacity: 0.5;
+}
+
+.xv-lane.has-lit .xv-step.lit {
+  opacity: 1;
+  border-left-color: rgba(255, 255, 255, 0.8);
+}
+
+.xv-bullets {
+  margin-top: 0.4em;
+}
+
+/* Coursework and the like: short lists under a small heading, side by side */
+.xv-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 40px;
+  margin-top: 1em;
+}
+
+.xv-group h3 {
+  margin: 0 0 6px;
+  font-family: 'Oxanium', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.xv-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.xv-group li {
+  font-size: 0.95rem;
+  font-weight: 300;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+.xv-bullets li {
+  position: relative;
+  padding-left: 18px;
+  margin-bottom: 0.45em;
+  font-size: 0.95rem;
+  font-weight: 300;
+  line-height: 1.65;
+  color: var(--ink-soft);
+}
+
+.xv-bullets li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.7em;
+  width: 6px;
+  height: 1px;
+  background: var(--ink-faint);
+}
+
+.xv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 1em;
+}
+
+.xv-tags li {
+  padding: 3px 10px;
+  border: 1px solid rgba(242, 242, 242, 0.2);
+  border-radius: 999px;
+  font-family: 'Oxanium', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 720px) {
+  .experience-view {
+    --xv-key: 0px;
+  }
+
+  .xv-main {
+    grid-template-columns: 1fr;
+    height: auto;
+    padding: 14px 0;
+  }
+
+  .xv-track {
+    height: 64px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .experience-view,
+  .experience-view.visible,
+  .xv-drawer,
+  .xv-detail > *,
+  .xv-lane.open .xv-detail > * {
+    transition: none;
+  }
+}

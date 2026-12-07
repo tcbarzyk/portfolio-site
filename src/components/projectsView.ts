@@ -65,19 +65,23 @@ export class ProjectsView {
     return this.visible;
   }
 
-  open(): void {
+  /** `handoff`: another stacked page is taking over, so the lines stay straight and glide across. */
+  open(handoff = false): void {
     if (this.visible) return;
     this.visible = true;
     this.scroller.scrollTop = 0;
     this.root.inert = false;
     this.root.classList.add('visible');
-    this.lines.stackSource = this.lineYs;
-    this.lines.setStack(true, this.reducedMotion ? 0 : 0.9);
+    if (handoff) this.lines.swapStack(this.lineYs, this.reducedMotion ? 0 : 0.7);
+    else {
+      this.lines.stackSource = this.lineYs;
+      this.lines.setStack(true, this.reducedMotion ? 0 : 0.9);
+    }
     this.pushGlow();
     setTimeout(() => this.tabs[0]?.focus({ preventScroll: true }), 450);
   }
 
-  close(): void {
+  close(handoff = false): void {
     if (!this.visible) return;
     this.visible = false;
     this.setOpen(-1);
@@ -85,6 +89,7 @@ export class ProjectsView {
     this.pushGlow();
     this.root.classList.remove('visible');
     this.root.inert = true;
+    if (handoff) return;
     this.lines.setStack(false, this.reducedMotion ? 0 : 0.9);
     this.onClose();
   }

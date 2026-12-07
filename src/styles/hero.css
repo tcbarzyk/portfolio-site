@@ -140,8 +140,28 @@
 }
 
 .nav-button:hover::after,
-.nav-button:focus-visible::after {
+.nav-button:focus-visible::after,
+.nav-button.active::after {
   transform: scaleX(1);
+}
+
+/* The one that is open stays lit; the rest step back while something is open */
+.nav-button.active,
+.nav-button.active kbd {
+  color: #ffffff;
+}
+
+.nav-button.active kbd {
+  border-color: #ffffff;
+}
+
+.hero-container.in-view .nav-button:not(.active) {
+  color: var(--ink-soft);
+}
+
+.hero-container.in-view .nav-button:not(.active):hover,
+.hero-container.in-view .nav-button:not(.active):focus-visible {
+  color: #ffffff;
 }
 
 .nav-button:focus-visible {
