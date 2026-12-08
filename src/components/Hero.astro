@@ -4,6 +4,13 @@
 
 <div class="hero-container">
   <canvas id="topoCanvas"></canvas>
+  <button class="sound-toggle" type="button" aria-pressed="false" aria-label="Sound" title="Sound off">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 9h4l5-4v14l-5-4H4z" />
+      <path class="sound-waves" d="M16 9.5a4 4 0 0 1 0 5M18.5 7a7.5 7.5 0 0 1 0 10" />
+      <path class="sound-muted" d="M16.5 9.5l5 5M21.5 9.5l-5 5" />
+    </svg>
+  </button>
   <div class="hero-content" id="heroContent">
     <div class="name-block">
       <h1 class="name">TEDDY BARZYK</h1>
@@ -25,6 +32,7 @@
   @import '../styles/experience.css';
   @import '../styles/about.css';
   @import '../styles/contact.css';
+  @import '../styles/sound.css';
 </style>
 
 <script>
@@ -33,6 +41,9 @@
   import { ExperienceView } from './experienceView';
   import { AboutView } from './aboutView';
   import { ContactView } from './contactView';
+  import { LineSound } from '../lines/sound';
+
+  const sound = new LineSound();
 
   const canvas = document.getElementById('topoCanvas') as HTMLCanvasElement;
   const heroContainer = document.querySelector<HTMLElement>('.hero-container')!;
@@ -259,8 +270,26 @@
     if (cardOpen() || (event.target as HTMLElement).closest('button, a')) return;
     const { left, top } = bounds();
     lines.reaction.pulse(event.clientX - left, event.clientY - top);
-    lines.clickStack(event.clientX - left, event.clientY - top);
+    const plucked = lines.clickStack(event.clientX - left, event.clientY - top);
+    // On the home page a click strums a chord; elsewhere a plucked line sounds its note
+    if (current === 'home' && !gameOpen) sound.strum();
+    else if (plucked !== null) {
+      sound.page = current;
+      sound.note(plucked === 'thick');
+    }
   });
+
+  const soundToggle = heroContainer.querySelector<HTMLButtonElement>('.sound-toggle')!;
+  const showSound = () => {
+    // The picture is switched by the stylesheet, from aria-pressed
+    soundToggle.title = sound.enabled ? 'Sound on' : 'Sound off';
+    soundToggle.setAttribute('aria-pressed', String(sound.enabled));
+  };
+  soundToggle.addEventListener('click', () => {
+    sound.toggle();
+    showSound();
+  });
+  showSound();
 
   // Number keys pick a section, in the order of the buttons, wherever you are
   window.addEventListener('keydown', (event) => {

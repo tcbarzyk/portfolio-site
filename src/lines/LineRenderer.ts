@@ -425,24 +425,30 @@ export class LineRenderer {
     });
   }
 
-  /** A click at (x, y): if it is on a line of a stacked page, that line is plucked hard and slowly. */
-  clickStack(x: number, y: number): void {
-    if (this.stackAmount() < 0.99) return;
+  /**
+   * A click at (x, y): if it is on a line of a stacked page, that line is plucked hard and slowly.
+   * Returns which kind of line was plucked, a thick one or a faint one, or null if none was.
+   */
+  clickStack(x: number, y: number): 'thick' | 'faint' | null {
+    if (this.stackAmount() < 0.99) return null;
     const tolerance = 14 * Math.max(this.height / 800, 0.7);
     let target = Infinity;
     for (let i = 0; i < this.numLines; i++) {
       const at = this.playable(i);
       if (at !== null && Math.abs(at - y) < Math.abs(target - y) && Math.abs(at - y) < tolerance) target = at;
     }
-    if (target === Infinity) return;
+    if (target === Infinity) return null;
     // Lines lying on top of each other (the spare ones stacked on a divider) all move as one
+    let thick = false;
     for (let i = 0; i < this.numLines; i++) {
       const at = this.playable(i);
       if (at === null || Math.abs(at - target) > 3) continue;
       this.clickedAt.set(i, this.time);
+      thick ||= this.stackSlot(i).divider >= 0.5;
       this.pluck(i, x, y, CLICK_PLUCK_AMPLITUDE, CLICK_PLUCK_FREQUENCY, CLICK_PLUCK_DURATION, CLICK_PLUCK_REACH);
     }
     this.cursor.pluckedLine = -2;
+    return thick ? 'thick' : 'faint';
   }
 
   /** How lit each divider should be, 0 to 1, top to bottom. */

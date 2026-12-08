@@ -1,0 +1,44 @@
+/* The sound switch, out of the way in the corner, above whichever page is open */
+.sound-toggle {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  z-index: 40;
+  display: flex;
+  padding: 6px;
+  background: none;
+  border: 0;
+  color: #6f7787;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.sound-toggle:hover,
+.sound-toggle:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.sound-toggle[aria-pressed='true'] {
+  color: #c8cedb;
+}
+
+/* A speaker: with waves when sound is on, with a cross when it is off */
+.sound-toggle svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sound-toggle .sound-waves,
+.sound-toggle[aria-pressed='true'] .sound-muted {
+  display: none;
+}
+
+.sound-toggle[aria-pressed='true'] .sound-waves {
+  display: inline;
+}
