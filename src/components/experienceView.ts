@@ -172,14 +172,17 @@ export class ExperienceView {
         // A label beside a short bar would land on the next role if that follows straight on
         const followed = place.roles.some((other) => monthOf(other.start) === end);
         const narrow = (width < NARROW * 100 || role.drawn !== undefined) && !followed;
-        const caption = `${role.short ?? role.title}${upcoming ? ' · upcoming' : ''}`;
+        const label = role.short ?? role.title;
+        const caption = `${label}${upcoming ? ' · upcoming' : ''}`;
+        // Phones have room for less: the dashed outline already says what is still to come
+        const inside = `<span class="xv-wide">${caption}</span><span class="xv-tiny">${role.tiny ?? label}</span>`;
         // Short bars can't hold their name, so it sits beside them, on whichever side has room
         const side = share(start) > 55 ? 'before' : 'after';
         return `
           <button class="xv-bar${upcoming ? ' upcoming' : ''}${underway ? ' underway' : ''}${narrow ? ' narrow' : ''}" type="button"
             style="left:${share(start)}%;width:${width}%" data-step="${step}" aria-expanded="false" aria-controls="xv-drawer-${index}"
             aria-label="${role.title}, ${place.org}, ${span(role)}${upcoming ? ', upcoming' : ''}">
-            ${narrow ? '' : `<span class="xv-bar-text">${caption}</span>`}
+            ${narrow ? '' : `<span class="xv-bar-text">${inside}</span>`}
           </button>
           ${narrow ? `<span class="xv-cap xv-cap--${side}" style="${side === 'after' ? `left:${share(end)}%` : `right:${100 - share(start)}%`}">${caption}</span>` : ''}`;
       })

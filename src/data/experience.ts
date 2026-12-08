@@ -10,6 +10,8 @@ export interface Role {
   summary: string;
   /** A shorter name for the timeline; the description keeps the full title. */
   short?: string;
+  /** A still shorter name, for a phone. */
+  tiny?: string;
   /** Draw the bar over these months instead, to give a short role more presence. The dates written stay true. */
   drawn?: { start: string; end: string };
 }
@@ -70,7 +72,7 @@ export const experience: Experience[] = [
         summary: 'Developer on PORCH, a SwiftUI and Firebase app supporting over 10,000 lb of food donations a month.',
       },
       {
-        title: 'Team Lead',
+        title: 'Team Lead', tiny: 'Lead',
         start: '2026-08',
         end: '2026-12',
         summary: 'Leading development of Scalpel, a SwiftUI tracking app for UNC Hospital.',

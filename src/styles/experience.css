@@ -254,6 +254,10 @@
   transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
 }
 
+.xv-tiny {
+  display: none;
+}
+
 .xv-bar-text {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -1,0 +1,112 @@
+/* Phones. Loaded last, so these win over the pages' own styles. */
+
+/* The browser's toolbars come and go, so follow the part of the screen that can be seen */
+.hero-container {
+  height: 100dvh;
+}
+
+/* The nav becomes one small strip, with the sound switch still in the corner under it. No keyboard, so no key caps. */
+@media (max-width: 640px), (max-height: 500px) {
+  .button-group {
+    bottom: 56px;
+    justify-content: space-evenly;
+    gap: 0 2px;
+  }
+
+  .hero-container.page-open .button-group {
+    bottom: 0;
+    padding: 36px 0 52px;
+  }
+
+  /* Solid by the time it reaches the labels */
+  .button-group::before {
+    background: linear-gradient(rgba(30, 34, 42, 0), var(--background) 28%);
+  }
+
+  .nav-button {
+    padding: 14px 3px;
+    font-size: clamp(10px, 2.9vw, 12px);
+    letter-spacing: 0.06em;
+  }
+
+  .nav-button kbd,
+  .hero-container button kbd {
+    display: none;
+  }
+
+  .nav-button::after {
+    left: 4px;
+    right: 4px;
+    bottom: 8px;
+  }
+
+  .sound-toggle {
+    right: 8px;
+    bottom: max(4px, env(safe-area-inset-bottom));
+  }
+
+  .sound-toggle svg {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* Short bars on the timeline: smaller names, shortened where they must be */
+@media (max-width: 640px) {
+  .xv-bar {
+    padding: 0 3px;
+    font-size: clamp(10px, 2.8vw, 11px);
+  }
+
+  .xv-bar-text .xv-wide {
+    display: none;
+  }
+
+  .xv-bar-text .xv-tiny {
+    display: inline;
+  }
+}
+
+/* The song list: the menu in two columns above the rows, and rows that keep the song's name */
+@media (max-width: 640px) {
+  /* The game's stylesheet arrives later, so these name the container to win over it */
+  .hero-container .songs-back.songs-modifiers,
+  .hero-container .songs-back.songs-search,
+  .hero-container .songs-back.songs-more {
+    left: 52%;
+  }
+
+  .hero-container .songs-back.songs-modifiers {
+    top: 1rem;
+  }
+
+  .hero-container .songs-back.songs-search {
+    top: 3rem;
+  }
+
+  .hero-container .songs-back.songs-more {
+    top: 5rem;
+  }
+
+  .hero-container .song-label > .song-name {
+    width: 20ch;
+  }
+
+  /* A song drops its tempo and length; a difficulty keeps its notes a second */
+  .hero-container .song-set-row .song-name + .song-cell,
+  .hero-container .song-set-row .song-name + .song-cell + .song-cell,
+  .hero-container .song-chart-row .song-name + .song-cell + .song-cell {
+    display: none;
+  }
+}
+
+/* The card is taller than a business card's shape here, so its lines have room */
+@media (max-width: 480px) {
+  .cv-card {
+    aspect-ratio: 5 / 4;
+  }
+
+  .cv-front {
+    padding: 20px;
+  }
+}
