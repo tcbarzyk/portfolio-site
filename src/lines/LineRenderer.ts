@@ -46,13 +46,20 @@ const LIGHT_RELIEF = 2.6;
 const LIGHT_STEPS = 7;
 const LIGHT_SHADE_MAX = 2.2;
 const LIGHT_RGB = '226, 234, 255';
-/** Crossing a thick line plucks it: how far it moves (px), and how close the cursor must come. */
-const PLUCK_AMPLITUDE = 1.2;
+/**
+ * Crossing a thick line sends a slow roll along it, a low swell running both ways from the cursor:
+ * its height (px), how fast it travels (px a second), its half-width, and how long it lasts (s).
+ */
+const ROLL_HEIGHT = 1.8;
+const ROLL_SPEED = 170;
+const ROLL_WIDTH = 90;
+const ROLL_DURATION = 2.4;
 /** Clicking a line gives it a big, slow pluck instead. */
 const CLICK_PLUCK_AMPLITUDE = 14;
 const CLICK_PLUCK_FREQUENCY = 2.2;
 const CLICK_PLUCK_DURATION = 3.6;
 const CLICK_PLUCK_REACH = 520;
+/** How close the cursor must come to a thick line to set it rolling. */
 const PLUCK_REACH_Y = 8;
 const STACK_SPARE_FADE = 20;
 /** The share of the spare lines that go above the rows; the rest fill the page below them. */
@@ -78,6 +85,7 @@ const ZONE_REACH_X = 1.6;
 const ZONE_REACH_Y = 1.5;
 /** Horizontal distance between sampled points, in CSS pixels. */
 const SAMPLE_STEP = 3;
+const STACK_SAMPLE_STEP = 10;
 /** The same in perspective, where distant points crowd together on screen. */
 const TILTED_SAMPLE_STEP = 6;
 /** Longest gap between samples along a line, however far away it is. */
@@ -185,7 +193,7 @@ export class LineRenderer {
   private swapFrom: number[] = [];
   private readonly swapTween = new Tween();
   /** How lit each divider is, easing toward what `setStackGlow` asks for. */
-  /** Whether the cursor plucks the thick lines of a stacked page (the light itself shows everywhere). */
+  /** Whether the cursor can also play the thick lines of a stacked page (it always can the faint ones). */
   stackLight = false;
   private readonly cursor = { x: 0, y: 0, shownX: 0, shownY: 0, on: false, amount: 0, pluckedLine: -1 };
   private stackGlow: number[] = [];
@@ -337,7 +345,7 @@ export class LineRenderer {
     const c = this.cursor;
     // The light shows on every flat page; only the plucking is for stacked pages
     const lit = c.on && this.pose.tilt === 0;
-    const active = this.stackLight && c.on && this.stackAmount() > 0.99;
+    const active = c.on && this.stackAmount() > 0.99;
     c.amount += ((lit ? 1 : 0) - c.amount) * (1 - Math.exp(-dt * (lit ? 9 : 5)));
     const follow = 1 - Math.exp(-dt * 16);
     c.shownX += (c.x - c.shownX) * follow;
@@ -346,11 +354,13 @@ export class LineRenderer {
       c.pluckedLine = -1;
       return;
     }
-    const first = Math.max(0, Math.floor((this.numLines - this.stackYs.length) * STACK_SPARE_ABOVE));
     let near = -1;
-    for (let d = 0; d < this.stackYs.length; d++) {
-      const slot = this.stackSlot(first + d);
-      if (Math.abs(slot.y - c.y) < PLUCK_REACH_Y * Math.max(this.height / 800, 0.7)) near = first + d;
+    let closest = PLUCK_REACH_Y * Math.max(this.height / 800, 0.7);
+    for (let i = 0; i < this.numLines; i++) {
+      const y = this.playable(i);
+      if (y === null || Math.abs(y - c.y) >= closest) continue;
+      closest = Math.abs(y - c.y);
+      near = i;
     }
     if (near < 0) {
       c.pluckedLine = -1;
@@ -359,7 +369,43 @@ export class LineRenderer {
     // Once per crossing: it has to leave the line before it can pluck it again
     if (near === c.pluckedLine) return;
     c.pluckedLine = near;
-    this.pluck(near, c.x, c.y, PLUCK_AMPLITUDE, 7, 1.1, 260);
+    // A line still swinging from a click is left alone, so that crossing it doesn't cut that short
+    if ((this.clickedAt.get(near) ?? -Infinity) > this.time - CLICK_PLUCK_DURATION) return;
+    const direction = c.y > this.stackSlot(near).y ? -1 : 1;
+    this.rolls.push({ line: near, origin: c.x - this.width / 2, direction, age: 0 });
+  }
+
+  /**
+   * Where a line is, if the cursor can play it: the faint background lines above and below the
+   * content on any stacked page, and the thick ones too on a page that asks for it.
+   */
+  private playable(line: number): number | null {
+    const slot = this.stackSlot(line);
+    const can = slot.divider >= 0.5 ? this.stackLight : slot.fade >= 0.3;
+    return can ? slot.y : null;
+  }
+
+  /** Slow rolls travelling along lines, and when each line was last plucked by a click. */
+  private rolls: { line: number; origin: number; direction: number; age: number }[] = [];
+  private readonly clickedAt = new Map<number, number>();
+
+  /** Everything moving a line off its path right now (plucks and rolls), or null if nothing is. */
+  private disturbance(line: number): ((along: number) => number) | null {
+    const plucked = this.ripples.sampler(line);
+    const rolls = this.rolls.filter((roll) => roll.line === line);
+    if (rolls.length === 0) return plucked;
+    return (along) => {
+      let total = plucked ? plucked(along) : 0;
+      for (const roll of rolls) {
+        // Swells up and dies away smoothly while it travels out in both directions
+        const size = ROLL_HEIGHT * roll.direction * Math.sin((Math.PI * roll.age) / ROLL_DURATION) ** 2;
+        for (const way of [-1, 1]) {
+          const u = (along - roll.origin - way * ROLL_SPEED * roll.age) / ROLL_WIDTH;
+          total += size * Math.exp(-u * u);
+        }
+      }
+      return total;
+    };
   }
 
   /** Sets a stacked line vibrating, bending most at `x` and away from the side the cursor is on. */
@@ -381,22 +427,19 @@ export class LineRenderer {
 
   /** A click at (x, y): if it is on a line of a stacked page, that line is plucked hard and slowly. */
   clickStack(x: number, y: number): void {
-    if (!this.stackLight || this.stackAmount() < 0.99) return;
+    if (this.stackAmount() < 0.99) return;
     const tolerance = 14 * Math.max(this.height / 800, 0.7);
-    const visible = (i: number) => {
-      const slot = this.stackSlot(i);
-      return slot.fade >= 0.3 || slot.divider >= 0.5 ? slot : null;
-    };
     let target = Infinity;
     for (let i = 0; i < this.numLines; i++) {
-      const slot = visible(i);
-      if (slot && Math.abs(slot.y - y) < Math.abs(target - y) && Math.abs(slot.y - y) < tolerance) target = slot.y;
+      const at = this.playable(i);
+      if (at !== null && Math.abs(at - y) < Math.abs(target - y) && Math.abs(at - y) < tolerance) target = at;
     }
     if (target === Infinity) return;
     // Lines lying on top of each other (the spare ones stacked on a divider) all move as one
     for (let i = 0; i < this.numLines; i++) {
-      const slot = visible(i);
-      if (!slot || Math.abs(slot.y - target) > 3) continue;
+      const at = this.playable(i);
+      if (at === null || Math.abs(at - target) > 3) continue;
+      this.clickedAt.set(i, this.time);
       this.pluck(i, x, y, CLICK_PLUCK_AMPLITUDE, CLICK_PLUCK_FREQUENCY, CLICK_PLUCK_DURATION, CLICK_PLUCK_REACH);
     }
     this.cursor.pluckedLine = -2;
@@ -467,6 +510,8 @@ export class LineRenderer {
       this.stackGlow[d] = glow + ((this.stackGlowTarget[d] ?? 0) - glow) * follow;
     }
 
+    for (const roll of this.rolls) roll.age += dt;
+    this.rolls = this.rolls.filter((roll) => roll.age < ROLL_DURATION);
     this.updateCursorLight(dt);
     const straight = this.stackStraightSource ? this.stackStraightSource() : 0;
     this.stackStraight += (straight - this.stackStraight) * (1 - Math.exp(-dt * 5));
@@ -800,9 +845,13 @@ export class LineRenderer {
       this.strokeRelief(width, ridge, gradient);
       return;
     }
+    let first = 0;
+    let last = count - 1;
+    while (first < last && x[first + 1] < light.x - light.radius) first++;
+    while (last > first && x[last - 1] > light.x + light.radius) last--;
     ctx.beginPath();
-    ctx.moveTo(x[0], y[0]);
-    for (let i = 1; i < count; i++) ctx.lineTo(x[i], y[i]);
+    ctx.moveTo(x[first], y[first]);
+    for (let i = first + 1; i <= last; i++) ctx.lineTo(x[i], y[i]);
     ctx.lineWidth = Math.max(width, light.scale) * 5;
     ctx.strokeStyle = gradient(LIGHT_HALO);
     ctx.stroke();
@@ -932,7 +981,7 @@ export class LineRenderer {
     rgb: string,
     alpha: number,
     width: number,
-    displace = this.ripples.sampler(lineIndex),
+    displace = this.disturbance(lineIndex),
     /** How much of the area under the line is filled in, hiding the lines behind it. */
     occlude = 0,
     /** Strokes with this instead of the plain color, such as a light that fades with distance. */
@@ -954,8 +1003,12 @@ export class LineRenderer {
         ctx.lineTo(x[count - 1], bottom);
         ctx.lineTo(x[0], bottom);
         ctx.closePath();
-        ctx.fillStyle = `rgba(${RIDGE.background}, ${occlude})`;
+        // Erased rather than painted over in the background color: forty part-strength fills of a color
+        // drift off it through rounding and leave a tint, where erasing leaves nothing to drift
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = `rgba(0, 0, 0, ${occlude})`;
         ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
       }
       ctx.beginPath();
       ctx.moveTo(x[0], y[0]);
@@ -1023,6 +1076,8 @@ export class LineRenderer {
       stack > 0
         ? stack * (STACK_DRIFT + STACK_DRIFT_SPREAD * this.stackSlot(lineIndex).distance) * Math.max(this.height / 800, 0.5)
         : 0;
+    // Stacked lines only drift in long slow curves and short plucks, which need far fewer points
+    const spacing = stack === 1 ? STACK_SAMPLE_STEP : SAMPLE_STEP;
     let count = 0;
     for (let along = from; ; ) {
       const clamped = Math.min(along, half);
@@ -1040,13 +1095,15 @@ export class LineRenderer {
         const u = (wave.x - slot.x) / (slot.halfWidth * ZONE_REACH_X);
         waves *= 1 - ZONE_CALM * this.pocket * zoneRow * Math.exp(-u * u);
       }
-      field.y = fan * (restingY + lineOffset(wave, this.weights) * waves + sway + part + (displace ? displace(clamped) : 0));
+      // On a stacked page the waves are flattened away entirely, so don't work them out just to scale them to nothing
+      const offset = waves === 0 ? 0 : lineOffset(wave, this.weights) * waves;
+      field.y = fan * (restingY + offset + sway + part + (displace ? displace(clamped) : 0));
       if (tilt === 0) {
         x[count] = field.x;
         y[count] = field.y;
         count++;
         if (clamped === half) return count;
-        along += straight ? half - from : SAMPLE_STEP;
+        along += straight ? half - from : spacing;
       } else {
         const point = this.toScreen(field);
         x[count] = point.x;

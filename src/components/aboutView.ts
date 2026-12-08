@@ -46,6 +46,8 @@ export class AboutView {
   private revealed = '';
   /** Where the line under the title belongs, once the page has settled. */
   private top = 0;
+  /** The middle of the canvas, where the lines are together. */
+  private middle = 0;
   /** When the fan begins, in `performance.now()` terms: never, until the title has been typed. */
   private fanAt = Infinity;
   private fanning = false;
@@ -244,7 +246,8 @@ export class AboutView {
 
   /** Where a line is drawn: with the bunch, which rises under the title, plus its share of the opening. */
   private deal = (position: number, y: number): number => {
-    const middle = this.canvas.getBoundingClientRect().height / 2;
+    // Asked for every line, many times a frame, so it uses what `lineYs` measured once this frame
+    const middle = this.middle;
     const top = this.top;
     const rise = this.progress(0, RISE_MS);
     const open = this.progress(OPEN_FROM, OPEN_MS);
@@ -276,6 +279,7 @@ export class AboutView {
     const edges = this.rows.map((row) => row.getBoundingClientRect().top - canvas.top);
     edges.push(this.rows[this.rows.length - 1].getBoundingClientRect().bottom - canvas.top);
     this.top = edges[0];
+    this.middle = canvas.height / 2;
     this.paint();
     return edges;
   };
