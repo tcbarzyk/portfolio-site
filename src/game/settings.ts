@@ -17,6 +17,8 @@ export interface Settings {
 }
 
 export const VOLUME_STEPS = 10;
+/** How loud music plays with its volume all the way up. */
+export const MUSIC_LEVEL = 0.5;
 /** The range of each setting, and how far one press moves it. */
 export const LIMITS: Record<keyof Settings, { min: number; max: number; step: number }> = {
   offsetMs: { min: -300, max: 300, step: 5 },

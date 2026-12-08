@@ -4,7 +4,7 @@ import { OPTIONS, VIEW } from './effectsConfig';
 import { escapeHtml } from './html';
 import { assignable, DEFAULT_KEYS, keyNames, laneKey, loadKeys, saveKeys, type LaneKey } from './keys';
 import { HIT_ANCHOR, gutter } from './transitions';
-import { clampSetting, HIT_SOUNDS, LIMITS, loadSettings, saveSetting, VOLUME_STEPS, type Settings } from './settings';
+import { clampSetting, HIT_SOUNDS, LIMITS, loadSettings, MUSIC_LEVEL, saveSetting, VOLUME_STEPS, type Settings } from './settings';
 import { sfx } from './sfx';
 import { SongPlayer } from './SongPlayer';
 
@@ -311,7 +311,7 @@ export class OptionsScreen {
 
   /** A short tone at the chosen volume, to judge it by. */
   private beep(): void {
-    const level = this.settings.volume / VOLUME_STEPS;
+    const level = (this.settings.volume / VOLUME_STEPS) * MUSIC_LEVEL;
     if (level === 0) return;
     const context = new AudioContext();
     const tone = context.createOscillator();
@@ -330,7 +330,7 @@ export class OptionsScreen {
     const context = new AudioContext();
     const player = new SongPlayer(context);
     // Audible even with the music turned right down
-    player.volume = Math.max(this.settings.volume / VOLUME_STEPS, 0.5);
+    player.volume = Math.max(this.settings.volume / VOLUME_STEPS, 0.5) * MUSIC_LEVEL;
     const run: Calibration = { context, player, errors: [], result: null };
     this.calibration = run;
     this.showCalibration('loading…');

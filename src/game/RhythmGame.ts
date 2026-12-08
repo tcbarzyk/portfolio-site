@@ -21,7 +21,7 @@ import { ScoreCounter } from './ScoreCounter';
 import { ScoreStreaks } from './ScoreStreaks';
 import { SCORING } from './scoring';
 import { saveScore } from './scores';
-import { loadSettings, VOLUME_STEPS } from './settings';
+import { loadSettings, MUSIC_LEVEL, VOLUME_STEPS } from './settings';
 import { sfx } from './sfx';
 import { LEAD_IN_SECONDS, SongPlayer } from './SongPlayer';
 import { comfortable } from './timing';
@@ -360,7 +360,7 @@ export class RhythmGame {
   private applySettings(): void {
     this.settings = loadSettings();
     this.keys = loadKeys();
-    this.player.volume = this.settings.volume / VOLUME_STEPS;
+    this.player.volume = (this.settings.volume / VOLUME_STEPS) * MUSIC_LEVEL;
   }
 
   /** Sink the pads and hand the screen to the settings, keeping the paused song as it is. */

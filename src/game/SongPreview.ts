@@ -1,6 +1,6 @@
 import type { Chart } from './chart';
 import { PREVIEW } from './effectsConfig';
-import { loadSettings, VOLUME_STEPS } from './settings';
+import { loadSettings, MUSIC_LEVEL, VOLUME_STEPS } from './settings';
 
 interface Playing {
   id: string;
@@ -19,7 +19,7 @@ export class SongPreview {
   play(chart: Chart | undefined, id = chart?.id ?? ''): void {
     if (chart && this.current?.id === id) return;
     this.stop();
-    const volume = (loadSettings().volume / VOLUME_STEPS) * PREVIEW.level;
+    const volume = (loadSettings().volume / VOLUME_STEPS) * PREVIEW.level * MUSIC_LEVEL;
     if (!chart || chart.preview === undefined || volume === 0) return;
     this.current = { id, stop: start(chart, chart.preview, volume) };
   }
