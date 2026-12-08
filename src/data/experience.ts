@@ -8,13 +8,10 @@ export interface Role {
   start: string;
   end: string;
   summary: string;
-}
-
-/** A school, told in a few paragraphs rather than as a list of roles. */
-export interface Education {
-  /** In order: a string is a paragraph, and a list of strings is a bullet list. */
-  body: (string | string[])[];
-  cheer: string;
+  /** A shorter name for the timeline; the description keeps the full title. */
+  short?: string;
+  /** Draw the bar over these months instead, to give a short role more presence. The dates written stay true. */
+  drawn?: { start: string; end: string };
 }
 
 export interface Experience {
@@ -27,10 +24,8 @@ export interface Experience {
   roles: Role[];
   bullets: string[];
   tags: string[];
-  /** Lists under a heading, such as coursework by subject. */
+  /** Lists, each led in by a sentence, such as favorite classes. */
   groups?: { label: string; items: string[] }[];
-  /** Shown in place of the blurb, roles and bullets. */
-  education?: Education;
 }
 
 export const experience: Experience[] = [
@@ -38,32 +33,29 @@ export const experience: Experience[] = [
     id: 'unc',
     org: 'UNC Chapel Hill',
     kind: 'Education',
-    blurb: '',
+    blurb: 'Studying Computer Science and Philosophy, with a minor in Music. <span class="xv-heels">Go Heels!</span>',
     roles: [
       {
         title: 'Computer Science & Philosophy',
         start: '2024-08',
         end: '2028-05',
-        summary: 'Minor in Music. Graduating May 2028.',
+        summary: 'I plan to graduate in May 2028. In summer 2025 I studied technology, ethics and culture in Stockholm.',
       },
     ],
     bullets: [],
     tags: [],
-    education: {
-      body: [
-        "I'm studying for a B.S. in Computer Science and Philosophy, with a minor in Music. I plan to graduate in May 2028.",
-        'Some of my favorite classes so far:',
-        ['Discrete Math', 'Jazz Theory', 'Philosophy of Film', 'Analysis of Data Structures', 'Philosophy of Science'],
-        'In the summer of 2025 I studied abroad in Stockholm, Sweden, taking a course on technology, ethics and culture.',
-      ],
-      cheer: 'Go Heels!',
-    },
+    groups: [
+      {
+        label: 'Some of my favorite classes include:',
+        items: ['Discrete Math', 'Jazz Theory', 'Philosophy of Film', 'Analysis of Data Structures', 'Philosophy of Science'],
+      },
+    ],
   },
   {
     id: 'app-team-carolina',
     org: 'App Team Carolina',
     kind: 'Student org',
-    blurb: 'Joined in my first year and have grown with the team since.',
+    blurb: "UNC's student iOS development team. Members learn iOS development together, then design and build apps for clients, including local nonprofits.",
     roles: [
       {
         title: 'Apprentice',
@@ -72,13 +64,13 @@ export const experience: Experience[] = [
         summary: 'The iOS development bootcamp and then the apprenticeship, where I learned SwiftUI and built Reading List and Trailbook.',
       },
       {
-        title: 'PORCH developer',
+        title: 'Developer',
         start: '2025-08',
         end: '2026-07',
         summary: 'Developer on PORCH, a SwiftUI and Firebase app supporting over 10,000 lb of food donations a month.',
       },
       {
-        title: 'Team lead',
+        title: 'Team Lead',
         start: '2026-08',
         end: '2026-12',
         summary: 'Leading development of Scalpel, a SwiftUI tracking app for UNC Hospital.',
@@ -97,37 +89,18 @@ export const experience: Experience[] = [
     id: 'kentik',
     org: 'Kentik',
     kind: 'Internship',
-    blurb: 'Software engineering intern on the query team at a network observability company, working on its distributed query engine.',
+    blurb: 'A network intelligence company whose platform helps businesses and internet providers see, troubleshoot and optimize their network traffic.',
     roles: [
       {
-        title: 'SWE intern',
+        title: 'Software Engineering Intern',
+        short: 'SWE Intern',
         start: '2026-05',
         end: '2026-08',
-        summary: 'Built tools that help engineers diagnose slow queries.',
-      },
-    ],
-    bullets: [
-      'Built an /explain endpoint in Go that concurrently collects query plans from multiple planner services, returning partial results when subqueries fail.',
-      'Developed a companion web dashboard with radar chart and Sankey diagram views of query shape and subquery distribution.',
-      'Connected /explain to an internal LLM service with a multi-step investigation workflow, cutting token usage by over 90%.',
-      'Migrated a core query service from pq to pgx, fixing an intermittent plan-caching failure and versioning the API so consumers did not break.',
-    ],
-    tags: ['Go', 'JavaScript', 'PostgreSQL', 'LLMs'],
-  },
-  {
-    id: 'appian',
-    org: 'Appian',
-    kind: 'Internship',
-    blurb: 'An internship coming up in summer 2027.',
-    roles: [
-      {
-        title: 'Intern',
-        start: '2027-06',
-        end: '2027-08',
-        summary: '',
+        drawn: { start: '2026-04', end: '2026-09' },
+        summary: 'Built /explain, my main project: a Go endpoint that collects query plans across a distributed query engine to show why a query is slow. Added a visual dashboard and AI-assisted investigation, cutting token usage by over 90%.',
       },
     ],
     bullets: [],
-    tags: [],
+    tags: ['Go', 'JavaScript', 'PostgreSQL', 'LLMs'],
   },
 ];

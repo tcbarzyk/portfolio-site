@@ -236,7 +236,7 @@
   min-width: 14px;
   transform: translateY(-50%);
   box-sizing: border-box;
-  padding: 0 14px;
+  padding: 0 10px;
   display: flex;
   align-items: center;
   overflow: hidden;
@@ -336,7 +336,7 @@
 /* The detail, kept clear of the lines above and below and lined up with the bars */
 .xv-detail {
   margin: 3px 0;
-  padding: clamp(18px, 3vh, 32px) 0 clamp(22px, 3.5vh, 38px) var(--xv-key);
+  padding: clamp(4px, 0.8vh, 8px) 0 clamp(22px, 3.5vh, 38px) var(--xv-key);
   max-width: 62ch;
   box-sizing: content-box;
 }
@@ -412,25 +412,9 @@
   color: var(--ink-soft);
 }
 
-/* When one role was picked, the others step back */
-.xv-lane.has-lit .xv-step {
-  opacity: 0.5;
-}
-
-.xv-lane.has-lit .xv-step.lit {
-  opacity: 1;
-  border-left-color: rgba(255, 255, 255, 0.8);
-}
-
-/* While a bar is pointed at, its role takes over from the picked one */
-.xv-lane.previewing .xv-step:not(.preview) {
-  opacity: 0.5;
-  border-left-color: rgba(242, 242, 242, 0.18);
-}
-
-.xv-lane.previewing .xv-step.preview {
-  opacity: 1;
-  border-left-color: rgba(255, 255, 255, 0.8);
+/* The role you clicked has a slightly brighter edge */
+.xv-step.lit {
+  border-left-color: rgba(242, 242, 242, 0.6);
 }
 
 .xv-bullets {
@@ -445,26 +429,11 @@
   margin-top: 1em;
 }
 
-.xv-group h3 {
-  margin: 0 0 6px;
-  font-family: 'Oxanium', sans-serif;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.xv-group ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.xv-group li {
+.xv-group p {
+  margin: 0 0 8px;
   font-size: 0.95rem;
   font-weight: 300;
-  line-height: 1.7;
+  line-height: 1.65;
   color: var(--ink-soft);
 }
 
@@ -506,34 +475,7 @@
   color: var(--ink-soft);
 }
 
-/* The school reads as prose, in the same serif as the About page, signed off in Carolina blue */
-.xv-school p,
-.xv-school li,
-.xv-cheer {
-  /* hero.css sets a sans on every element, so the serif has to be named on each */
-  font-family: 'Newsreader', serif;
-  font-size: 1.15rem;
-  line-height: 1.65;
-}
-
-.xv-school p {
-  margin: 0 0 0.9em;
-  color: var(--ink-soft);
-}
-
-.xv-school ul {
-  margin: -0.5em 0 0.9em;
-  padding-left: 1.2em;
-  color: var(--ink-soft);
-}
-
-.xv-school li::marker {
-  color: var(--ink-faint);
-}
-
-.xv-cheer {
-  margin: 0;
-  font-style: italic;
+.xv-heels {
   color: #7bafd4;
 }
 

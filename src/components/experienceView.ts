@@ -98,14 +98,6 @@ export class ExperienceView {
         tab.addEventListener('pointerleave', () => this.hover(-1));
         tab.addEventListener('focus', () => this.hover(index));
         tab.addEventListener('blur', () => this.hover(-1));
-        // Pointing at a role's bar picks out its description, for as long as you point
-        if (tab.dataset.step) {
-          const step = Number(tab.dataset.step);
-          tab.addEventListener('pointerenter', () => this.preview(index, step));
-          tab.addEventListener('pointerleave', () => this.preview(index, -1));
-          tab.addEventListener('focus', () => this.preview(index, step));
-          tab.addEventListener('blur', () => this.preview(index, -1));
-        }
       });
     });
     // The whole row opens the lane, not just its name and bars
@@ -172,15 +164,15 @@ export class ExperienceView {
   ): string {
     const bars = place.roles
       .map((role, step) => {
-        const start = monthOf(role.start);
-        const end = monthOf(role.end) + 1;
+        const start = monthOf(role.drawn?.start ?? role.start);
+        const end = monthOf(role.drawn?.end ?? role.end) + 1;
         const width = share(end) - share(start);
         const upcoming = start > today;
         const underway = start <= today && end >= today;
         // A label beside a short bar would land on the next role if that follows straight on
         const followed = place.roles.some((other) => monthOf(other.start) === end);
-        const narrow = width < NARROW * 100 && !followed;
-        const caption = `${role.title}${upcoming ? ' · upcoming' : ''}`;
+        const narrow = (width < NARROW * 100 || role.drawn !== undefined) && !followed;
+        const caption = `${role.short ?? role.title}${upcoming ? ' · upcoming' : ''}`;
         // Short bars can't hold their name, so it sits beside them, on whichever side has room
         const side = share(start) > 55 ? 'before' : 'after';
         return `
@@ -211,24 +203,12 @@ export class ExperienceView {
       .map(
         (group) => `
           <div class="xv-group">
-            <h3>${group.label}</h3>
-            <ul>${group.items.map((item) => `<li>${item}</li>`).join('')}</ul>
+            <p>${group.label}</p>
+            <ul class="xv-bullets">${group.items.map((item) => `<li>${item}</li>`).join('')}</ul>
           </div>`,
       )
       .join('');
     const tags = place.tags.length ? `<ul class="xv-tags">${place.tags.map((t) => `<li>${t}</li>`).join('')}</ul>` : '';
-
-    const school = place.education;
-    const detail = school
-      ? `
-          <div class="xv-school">${school.body.map((part) => (typeof part === 'string' ? `<p>${part}</p>` : `<ul>${part.map((item) => `<li>${item}</li>`).join('')}</ul>`)).join('')}</div>
-          <p class="xv-cheer">${school.cheer}</p>`
-      : `
-          <p class="xv-blurb">${place.blurb}</p>
-          <ol class="xv-steps">${steps}</ol>
-          ${bullets}
-          ${groups ? `<div class="xv-groups">${groups}</div>` : ''}
-          ${tags}`;
 
     return `
       <li class="xv-lane">
@@ -241,7 +221,12 @@ export class ExperienceView {
         </div>
         <div class="xv-drawer" id="xv-drawer-${index}" role="region" aria-label="${place.org}">
           <div class="xv-clip">
-            <div class="xv-detail">${detail}
+            <div class="xv-detail">
+              ${place.blurb ? `<p class="xv-blurb">${place.blurb}</p>` : ''}
+              <ol class="xv-steps">${steps}</ol>
+              ${bullets}
+              ${groups ? `<div class="xv-groups">${groups}</div>` : ''}
+              ${tags}
             </div>
           </div>
         </div>
@@ -294,17 +279,8 @@ export class ExperienceView {
       lane.querySelectorAll<HTMLElement>('.xv-bar').forEach((bar) => {
         bar.classList.toggle('lit', open && Number(bar.dataset.step) === step);
       });
-      lane.classList.toggle('has-lit', open && step >= 0);
     });
     this.pushGlow();
-  }
-
-  private preview(index: number, step: number): void {
-    const lane = this.lanes[index];
-    lane.querySelectorAll<HTMLElement>('.xv-step').forEach((item) => {
-      item.classList.toggle('preview', Number(item.dataset.step) === step);
-    });
-    lane.classList.toggle('previewing', step >= 0);
   }
 
   private hover(index: number): void {
