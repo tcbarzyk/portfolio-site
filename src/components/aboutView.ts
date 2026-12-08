@@ -5,16 +5,16 @@ import type { LineRenderer } from '../lines/LineRenderer';
 const TYPE_AFTER = 1000;
 const TYPE_PACE = 58;
 const COMMA_PAUSE = 260;
-const BEAT = 850;
+const BEAT = 550;
 /**
  * The fan, all one smooth movement of a single bunch. The lines start together on the middle
  * of the page. First the bunch rises to sit under the title (which rises with it), and as it
  * arrives it opens downward, every line spreading at the same rate until each is in its place.
  * Times are in milliseconds from when the fan begins.
  */
-const RISE_MS = 1800;
-const OPEN_FROM = 1000;
-const OPEN_MS = 3600;
+const RISE_MS = 1300;
+const OPEN_FROM = 700;
+const OPEN_MS = 2600;
 const READY_AFTER = OPEN_FROM + OPEN_MS;
 /** Paragraphs fade in one after another as the lines open: the first at this point in the opening, then each a little later. */
 const REVEAL_FROM = 0.3;

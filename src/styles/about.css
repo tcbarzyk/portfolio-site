@@ -95,7 +95,7 @@
   text-align: center;
   transform: translateY(var(--av-drop, 0px));
   /* The same timing as the bunch of lines rising (RISE_MS) */
-  transition: transform 1.8s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 1.3s cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 .about-view.fanned .av-title-wrap {
