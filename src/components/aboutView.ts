@@ -38,11 +38,8 @@ export class AboutView {
   private readonly rows: HTMLElement[];
   private readonly letters: HTMLElement[];
   private readonly caret: HTMLElement;
-  private readonly interests: HTMLElement[];
   private visible = false;
   private suspended = false;
-  private lit = false;
-  private lastKick = 0;
   private revealed = '';
   /** Where the line under the title belongs, once the page has settled. */
   private top = 0;
@@ -79,12 +76,6 @@ export class AboutView {
           </div>
         </div>
         ${about.paragraphs.map((text) => `<div class="av-row"><div class="av-body"><p>${text}</p></div></div>`).join('')}
-        <div class="av-row av-row--interests">
-          <div class="av-body">
-            <p class="av-label">${about.interestsLabel}</p>
-            <ul class="av-interests">${about.interests.map((item) => `<li tabindex="0">${item}</li>`).join('')}</ul>
-          </div>
-        </div>
       </div>`;
     container.append(this.root);
 
@@ -93,14 +84,6 @@ export class AboutView {
     this.rows = Array.from(this.root.querySelectorAll<HTMLElement>('.av-row'));
     this.letters = Array.from(this.root.querySelectorAll<HTMLElement>('.av-ch'));
     this.caret = this.root.querySelector<HTMLElement>('.av-caret')!;
-    this.interests = Array.from(this.root.querySelectorAll<HTMLElement>('.av-interests li'));
-
-    this.interests.forEach((item) => {
-      item.addEventListener('pointerenter', () => this.pluck(true));
-      item.addEventListener('pointerleave', () => this.pluck(false));
-      item.addEventListener('focus', () => this.pluck(true));
-      item.addEventListener('blur', () => this.pluck(false));
-    });
     this.root.querySelector('.av-back')!.addEventListener('click', () => this.close());
     // Anyone who wants to get on with it can skip to the fan
     this.root.addEventListener('wheel', this.skip, { passive: true });
@@ -141,7 +124,7 @@ export class AboutView {
     this.lines.stackDeal = this.deal;
     this.lines.stackStraightSource = this.straightness;
     this.lines.stackLight = true;
-    this.pushGlow();
+    this.clearGlow();
     this.playSequence();
     setTimeout(() => this.scroller.focus({ preventScroll: true }), 450);
   }
@@ -149,8 +132,7 @@ export class AboutView {
   close(handoff = false): void {
     if (!this.visible) return;
     this.visible = false;
-    this.lit = false;
-    this.pushGlow();
+    this.clearGlow();
     this.clearTimers();
     this.root.classList.remove('visible');
     this.root.inert = true;
@@ -287,8 +269,10 @@ export class AboutView {
   /** The paragraphs arrive one after another as the lines open down the page. */
   private paint(): void {
     const open = this.progress(OPEN_FROM, OPEN_MS);
+    // With many rows they follow more closely, so that the last one has fully arrived by the end
+    const stagger = Math.min(REVEAL_STAGGER, (1 - REVEAL_FROM - REVEAL_SPAN) / Math.max(this.rows.length - 1, 1));
     const reveals = this.rows.map((_, index) =>
-      Math.round(clamp((open - REVEAL_FROM - index * REVEAL_STAGGER) / REVEAL_SPAN) * 100) / 100,
+      Math.round(clamp((open - REVEAL_FROM - index * stagger) / REVEAL_SPAN) * 100) / 100,
     );
     const key = reveals.join(',');
     if (key === this.revealed) return;
@@ -299,26 +283,9 @@ export class AboutView {
     });
   }
 
-  /** A word under the cursor lights the lines round the interests, and sets them humming. */
-  private pluck(on: boolean): void {
-    this.lit = on;
-    this.pushGlow();
-    const now = performance.now();
-    // Only once the lines have opened, and not on every word in quick succession
-    if (on && !this.reducedMotion && this.fanned && now - this.lastKick > 350) {
-      this.lastKick = now;
-      this.lines.stackKick(this.rows.length - 2, true);
-    }
-  }
-
-  /** Dividers, top to bottom: under the title, under each paragraph but the last, then the end. */
-  private pushGlow(): void {
-    const glow = new Array(this.rows.length + 1).fill(0);
-    if (this.lit) {
-      glow[this.rows.length - 1] = 1;
-      glow[this.rows.length] = 1;
-    }
-    this.lines.setStackGlow(glow);
+  /** No rule is lit on this page; this clears any left lit by the one before. */
+  private clearGlow(): void {
+    this.lines.setStackGlow(new Array(this.rows.length + 1).fill(0));
   }
 
   private onKey(event: KeyboardEvent): void {

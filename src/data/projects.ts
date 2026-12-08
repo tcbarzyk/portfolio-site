@@ -27,7 +27,7 @@ export const projects: Project[] = [
     description: [
       "A scalable <strong>distributed video inference</strong> system built to process live frames across decoupled producer, worker, and API services.",
       "The producer ingests frames from video sources and pushes jobs to a <strong>Redis</strong> queue. Workers consume jobs, run <strong>YOLOv8</strong> object detection, and persist results to <strong>PostgreSQL</strong>. The API serves live frames via Redis-first lookup with DB fallback, and streams continuous video via <strong>MJPEG</strong> over Redis <strong>Pub/Sub</strong>.",
-      "Key design decisions included a single shared schema contract library across services, <strong>keyset pagination</strong> for stable reads under write load, and a layered live video transport strategy. Orchestrated with <strong>Docker Compose</strong> with <strong>Alembic</strong> managing migrations.",
+      "Key design decisions included a single shared schema contract library across services, <strong>keyset pagination</strong> for stable reads under write load, and a layered live video transport strategy. Profiling each worker stage led to a gain of over <strong>10 fps</strong>, by cutting per-frame database overhead and publishing results from a background thread. Orchestrated with <strong>Docker Compose</strong> with <strong>Alembic</strong> managing migrations.",
       "I built this project to get a grasp on <strong>distributed systems design</strong>. It was a great learning experience, but I still have a long way to go. Next steps include implementing authentication, designing a frontend interface, optimizing performance and reliability, and deploying to the cloud."
     ],
     githubUrl: "https://github.com/tcbarzyk/distributed-inference-platform"
@@ -35,8 +35,8 @@ export const projects: Project[] = [
   {
     title: "PORCH",
     description: [
-        "As a developer for <a href=\"https://appteamcarolina.com/\" target=\"_blank\" rel=\"noopener noreferrer\">App Team Carolina</a>, I'm working on an app for <a href=\"https://chapelhill.porchcommunities.org/\" target=\"_blank\" rel=\"noopener noreferrer\">PORCH</a>, a nonprofit providing food donation and delivery services in the Chapel Hill–Carrboro community.",
-        "PORCH is currently facilitating over 10,000 lb of food donations monthly. The app is built with <strong>SwiftUI</strong> and <strong>Firebase</strong>, and we are currently utilizing <strong>TestFlight</strong> for user testing in preparation for deployment.",
+        "As a developer for <a href=\"https://appteamcarolina.com/\" target=\"_blank\" rel=\"noopener noreferrer\">App Team Carolina</a>, I worked on an app for <a href=\"https://chapelhill.porchcommunities.org/\" target=\"_blank\" rel=\"noopener noreferrer\">PORCH</a>, a nonprofit providing food donation and delivery services in the Chapel Hill–Carrboro community.",
+        "PORCH facilitates over 10,000 lb of food donations monthly. The app is built with <strong>SwiftUI</strong> and <strong>Firebase</strong>.",
         "Personally, I have worked on designing SwiftUI components, fixing bugs, integrating frontend with backend, and conducting user testing and research."
     ],
     image: "/projects/porch.jpeg",
@@ -46,9 +46,9 @@ export const projects: Project[] = [
   {
     title: "CancerLINC",
     description: [
-      "As a developer for <a href=\"https://www.cssgunc.org/\" target=\"_blank\" rel=\"noopener noreferrer\">Computer Science + Social Good at UNC</a>, I'm working on an app for <a href=\"https://cancerlinc.org/\" target=\"_blank\" rel=\"noopener noreferrer\">CancerLINC</a>, a nonprofit providing legal and financial support to cancer patients in Central Virginia.",
-      "CancerLINC is currently serving over 700 patients, 180 volunteers, and managing ~$1M in donations yearly. The app is built with a <strong>Flutter</strong> frontend, <strong>Firebase</strong> backend, and will include an admin/data dashboard built with <strong>React</strong>. The app is still currently in development.",
-      "Personally, I have worked on developing Flutter components, designing database schemas, and helping with sprint planning."
+      "As a developer for <a href=\"https://www.cssgunc.org/\" target=\"_blank\" rel=\"noopener noreferrer\">Computer Science + Social Good at UNC</a>, I worked on a platform for <a href=\"https://cancerlinc.org/\" target=\"_blank\" rel=\"noopener noreferrer\">CancerLINC</a>, a nonprofit providing legal and financial support to cancer patients in Central Virginia.",
+      "CancerLINC serves over 700 patients and 180 volunteers, and manages ~$1M in donations yearly. The platform has multiple user roles, with a <strong>Next.js</strong> frontend and a <strong>Firebase</strong> backend.",
+      "Personally, I developed database schemas and an accessibility-focused frontend, working in Agile sprints."
     ],
     image: "/projects/cancerlinc.jpeg",
     imageAlignment: "right",

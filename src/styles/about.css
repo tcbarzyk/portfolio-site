@@ -162,13 +162,13 @@
 
 /* A row is one gap between lines. Its words are brought in by the page as the lines settle. */
 .av-row {
-  --av-pad: clamp(48px, 10vh, 110px);
+  --av-pad: clamp(34px, 7vh, 76px);
   position: relative;
   padding: var(--av-pad) var(--av-gutter);
 }
 
 /* The same rules again, brighter, shown only in a small circle round the cursor */
-.av-row:not(.av-row--interests)::after {
+.av-row::after {
   content: '';
   position: absolute;
   top: var(--av-pad);
@@ -199,7 +199,7 @@
 }
 
 /* Very faint rules behind the prose, right across the page, in step with its lines of text like ruled paper */
-.av-row:not(.av-row--interests)::before {
+.av-row::before {
   content: '';
   position: absolute;
   top: var(--av-pad);
@@ -236,65 +236,10 @@
   color: var(--ink);
 }
 
-.av-row--interests .av-body {
-  max-width: none;
-}
-
-.av-body .av-label {
-  margin-bottom: 18px;
-  font-family: 'Oxanium', sans-serif;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.av-interests {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.2em 0.5em;
-  /* The slashes between words are drawn by each word, so they fade with it */
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.av-interests li:not(:last-child)::after {
-  content: "/";
-  margin-left: 0.5em;
-  color: var(--ink-faint);
-  font-weight: 200;
-}
-
-.av-interests li {
-  font-size: clamp(1.8rem, 4.4vw, 3.6rem);
-  font-weight: 300;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  color: var(--ink-soft);
-  cursor: default;
-  outline: none;
-  transition: color 0.3s ease, opacity 0.3s ease, transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-
-/* The one under the cursor comes up, and the others sit back */
-.av-interests:hover li:not(:hover),
-.av-interests:focus-within li:not(:focus) {
-  opacity: 0.35;
-}
-
-.av-interests li:hover,
-.av-interests li:focus {
-  color: #fff;
-  transform: translateY(-3px);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .about-view,
   .about-view.visible,
-  .av-title-wrap,
-  .av-interests li {
+  .av-title-wrap {
     transition: none;
   }
 
