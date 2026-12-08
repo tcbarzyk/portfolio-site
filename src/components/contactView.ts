@@ -85,7 +85,7 @@ export class ContactView {
             <div class="cv-face cv-front">
               <div class="cv-top">
                 <h2 class="cv-name">Teddy Barzyk</h2>
-                <p class="cv-role">Full-Stack Engineer</p>
+                <p class="cv-role">Software Engineer</p>
               </div>
               <dl class="cv-details">
                 <div><dt>Email</dt><dd><button type="button" class="cv-copy" data-copy="${email.text}"><span class="cv-copy-text">${email.text}</span></button></dd></div>

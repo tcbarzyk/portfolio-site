@@ -14,7 +14,6 @@ import { RhythmGame } from './RhythmGame';
 import { sfx } from './sfx';
 import { SongPreview } from './SongPreview';
 import { rowContent, rowStatus } from './songRow';
-import { songs as builtIn } from './songs';
 import './game.css';
 
 /** Highlight color of the settings, mods and headings, when no song is involved. */
@@ -36,7 +35,7 @@ export interface LevelSelectOptions {
 export class LevelSelect {
   private root: HTMLDivElement | null = null;
   private listeners = new AbortController();
-  private catalog = sections(builtIn, imported());
+  private catalog = sections(imported());
   private rows: Row[] = [];
   private readonly memory = loadMenu();
   /** What is being searched for, or null when not searching. */
@@ -149,7 +148,7 @@ export class LevelSelect {
     this.query = null;
     this.doomed = null;
     if (!this.importing) this.message = '';
-    this.catalog = sections(builtIn, imported());
+    this.catalog = sections(imported());
     this.build();
     this.printAt = performance.now() + MENU.enterSeconds * 1000;
     this.scroll = this.goal = 0;
@@ -175,7 +174,7 @@ export class LevelSelect {
   private async refresh(): Promise<void> {
     const stored = await loadImported();
     if (!this.root) return;
-    const next = sections(builtIn, stored);
+    const next = sections(stored);
     const ids = (all: typeof next) => all.flatMap((section) => section.sets.flatMap((set) => set.charts.map((chart) => chart.id))).join();
     if (ids(next) === ids(this.catalog)) return;
     this.catalog = next;
@@ -224,7 +223,7 @@ export class LevelSelect {
   /** Remove an imported song or one difficulty of it, once asked twice. */
   private async deleteSelected(): Promise<void> {
     const row = this.selectedRow();
-    if (!row || (row.kind !== 'set' && row.kind !== 'chart') || row.set.section === 'builtin') return;
+    if (!row || (row.kind !== 'set' && row.kind !== 'chart')) return;
     if (this.doomed !== row.key) {
       this.doomed = row.key;
       return this.showStatus();

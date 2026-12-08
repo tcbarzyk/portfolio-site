@@ -62,25 +62,21 @@ export function rowContent(row: Row): string {
       ${column('', WIDTHS.third)}
       ${best(row.chart)}`;
   }
-  const { charts, title, section } = row.set;
+  const { charts, title } = row.set;
   const [chart] = charts;
   const bpm = `${Math.round(tempoMap(chart).mainBpm(chart.endBeat))}bpm`;
   const several = charts.length > 1;
-  const rating = several
-    ? `${charts.length} diffs`
-    : section === 'builtin'
-      ? chart.difficulty
-      : shortened(credits(chart).version, WIDTHS.third);
+  const rating = several ? `${charts.length} diffs` : shortened(credits(chart).version, WIDTHS.third);
   return `${name(title, '', 'song-title')}
     ${column(bpm, WIDTHS.first)}
     ${column(length(chart), WIDTHS.second)}
-    ${column(rating, WIDTHS.third, section === 'builtin' || several ? '' : 'song-version')}
+    ${column(rating, WIDTHS.third, several ? '' : 'song-version')}
     ${several ? `<span class="song-best">${row.open ? '[-]' : '[+]'}</span>` : best(chart)}`;
 }
 
 /** More about the highlighted row, for the line at the bottom. */
 export function rowStatus(row: Row): string {
-  if (row.kind === 'section' || row.kind === 'hint' || row.set.section === 'builtin') return '';
+  if (row.kind === 'section' || row.kind === 'hint') return '';
   const { set } = row;
   const chart = row.kind === 'chart' ? row.chart : set.charts[0];
   const mapped = chart.mapper && `mapped by ${chart.mapper}`;

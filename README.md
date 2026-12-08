@@ -1,21 +1,24 @@
 # Portfolio Site
 
-Personal portfolio built with Astro, featuring a canvas-based topographic hero and dynamic content sections.
+My personal portfolio, [tcbarzyk.dev](https://tcbarzyk.dev). The whole site is one set of lines on a
+canvas that takes a different shape on each page. It can be played as an instrument, and it has a
+four-key rhythm game that plays osu!mania maps.
 
-## Tech Stack
+## Tech stack
 
 - Astro
 - TypeScript
-- Canvas API
+- Canvas 2D and Web Audio
 
-## Project Structure
+## Project structure
 
-- `src/components/TopographicHeroRefactored.astro` — main hero component
-- `src/styles/hero.css` — hero and project styling
-- `src/data/` — content data (about, projects, contact, resume)
-- `public/projects/` — project images
+- `src/components/` — the page shell (`Hero.astro`) and the About, Experience, Projects and Contact views
+- `src/lines/` — the line renderer, its shapes and its sounds
+- `src/game/` — the rhythm game
+- `src/data/` — the text on the pages
+- `public/` — resume, project images and the icons
 
-## Getting Started
+## Running it
 
 ```sh
 npm install
@@ -26,10 +29,5 @@ npm run dev
 
 ```sh
 npm run build
-```
-
-## Preview
-
-```sh
 npm run preview
 ```

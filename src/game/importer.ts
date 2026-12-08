@@ -2,9 +2,16 @@ import type { Chart, Theme } from './chart';
 import { saveSongs, type StoredSong } from './library';
 import { parseOsu, UnsupportedMap, type OsuMap } from './osu';
 import { themeFromImage } from './palette';
-import { songs } from './songs';
 import { TempoMap } from './timing';
 import { readZip, type ZipEntry } from './zip';
+
+/** Colors for a song with no picture to take them from. */
+const THEMES: Theme[] = [
+  { lanes: ['253, 224, 138', '253, 190, 140', '251, 160, 160', '240, 150, 200'], accent: '251, 146, 120', background: '0, 0, 0' },
+  { lanes: ['163, 230, 160', '110, 231, 183', '94, 214, 214', '125, 190, 250'], accent: '52, 211, 153', background: '0, 0, 0' },
+  { lanes: ['94, 234, 212', '103, 232, 249', '147, 197, 253', '167, 139, 250'], accent: '129, 140, 248', background: '0, 0, 0' },
+  { lanes: ['244, 114, 182', '232, 121, 249', '192, 132, 252', '129, 140, 248'], accent: '232, 121, 249', background: '0, 0, 0' },
+];
 
 const MAX_FILE_BYTES = 250 * 1024 * 1024;
 /** Silence left after the last note, if the audio runs that long. */
@@ -137,7 +144,7 @@ export async function importFile(file: File): Promise<ImportReport> {
       const slug = map.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24).replace(/^-|-$/g, '');
       const image = map.imageFile ? beside(entries, entry, map.imageFile) : undefined;
       // Without a colorful background, borrow a built-in song's colors, the same for every difficulty
-      const theme = (image && (await colors(image))) || songs[parseInt(key.slice(0, 8), 16) % songs.length].theme;
+      const theme = (image && (await colors(image))) || THEMES[parseInt(key.slice(0, 8), 16) % THEMES.length];
       found.push(toSong(map, `${slug || 'song'}-${fingerprint(bytes)}`, key, duration, theme, added));
     } catch (error) {
       console.warn(entry.name, error);

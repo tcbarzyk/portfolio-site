@@ -1,6 +1,6 @@
 import { beatToSeconds, type Chart } from './chart';
 
-export type SectionId = 'builtin' | 'mania';
+export type SectionId = 'mania';
 
 /** One song, with every difficulty of it. */
 export interface SongSet {
@@ -67,12 +67,8 @@ function group(charts: Chart[]): SongSet[] {
   return [...sets.values()];
 }
 
-export function sections(builtIn: Chart[], imported: Chart[]): Section[] {
-  const own = builtIn.map((chart): SongSet => ({ key: `g:${chart.id}`, section: 'builtin', title: chart.title, artist: '', charts: [chart] }));
-  return [
-    { id: 'builtin', label: 'built-in', sets: own },
-    { id: 'mania', label: 'osu!mania', sets: group(imported) },
-  ];
+export function sections(imported: Chart[]): Section[] {
+  return [{ id: 'mania', label: 'osu!mania', sets: group(imported) }];
 }
 
 /** True if every word of the query turns up in the song's names. */
