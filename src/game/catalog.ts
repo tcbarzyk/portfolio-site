@@ -1,6 +1,6 @@
 import { beatToSeconds, type Chart } from './chart';
 
-export type SectionId = 'mania';
+export type SectionId = 'builtin' | 'mania';
 
 /** One song, with every difficulty of it. */
 export interface SongSet {
@@ -53,22 +53,28 @@ export function credits(chart: Chart): { artist: string; version: string } {
   return split < 0 ? { artist: '', version: detail } : { artist: detail.slice(0, split), version: detail.slice(split + 3) };
 }
 
-/** Gather the difficulties of each imported song. Sets keep the order their first chart came in. */
-function group(charts: Chart[]): SongSet[] {
+/** Gather the difficulties of each song. Sets keep the order their first chart came in. */
+function group(section: SectionId, charts: Chart[]): SongSet[] {
   const sets = new Map<string, SongSet>();
   for (const chart of charts) {
     const { artist } = credits(chart);
     const key = `g:${[chart.title, artist, chart.mapper ?? ''].join('\n').toLowerCase()}`;
     const set = sets.get(key);
     if (set) set.charts.push(chart);
-    else sets.set(key, { key, section: 'mania', title: chart.title, artist, charts: [chart] });
+    else sets.set(key, { key, section, title: chart.title, artist, charts: [chart] });
   }
   for (const set of sets.values()) set.charts.sort((a, b) => density(a) - density(b));
   return [...sets.values()];
 }
 
-export function sections(imported: Chart[]): Section[] {
-  return [{ id: 'mania', label: 'osu!mania', sets: group(imported) }];
+export function sections(builtin: Chart[], imported: Chart[]): Section[] {
+  // A built-in song that was also imported is listed once
+  const shipped = new Set(builtin.map((chart) => chart.id));
+  const added = imported.filter((chart) => !shipped.has(chart.id));
+  return [
+    { id: 'builtin', label: 'built-in', sets: group('builtin', builtin) },
+    { id: 'mania', label: 'imported', sets: group('mania', added) },
+  ];
 }
 
 /** True if every word of the query turns up in the song's names. */

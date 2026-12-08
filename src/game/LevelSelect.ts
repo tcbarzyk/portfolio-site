@@ -4,6 +4,7 @@ import type { Chart } from './chart';
 import { MENU } from './effectsConfig';
 import { escapeHtml } from './html';
 import { importFile } from './importer';
+import { builtin, loadBuiltin } from './builtin';
 import { imported, loadImported, removeSong } from './library';
 import { loadMenu, saveMenu } from './menuMemory';
 import { flags, loadMods, multiplier } from './mods';
@@ -28,6 +29,8 @@ export interface LevelSelectOptions {
   onClose: () => void;
 }
 
+const MAPS_URL = 'https://osu.ppy.sh/beatmapsets?m=3';
+
 /**
  * The song list. The lines lie straight and still, each row sits on one, and
  * the highlighted row's line is lit in its color. Rows scroll with the lines.
@@ -35,7 +38,7 @@ export interface LevelSelectOptions {
 export class LevelSelect {
   private root: HTMLDivElement | null = null;
   private listeners = new AbortController();
-  private catalog = sections(imported());
+  private catalog = sections(builtin(), imported());
   private rows: Row[] = [];
   private readonly memory = loadMenu();
   /** What is being searched for, or null when not searching. */
@@ -85,6 +88,7 @@ export class LevelSelect {
       <button class="game-button songs-back songs-import" type="button">[i] import</button>
       <button class="game-button songs-back songs-modifiers" type="button">[m] mods</button>
       <button class="game-button songs-back songs-search" type="button">[/] search</button>
+      <button class="game-button songs-back songs-more" type="button">[g] get maps</button>
       <button class="songs-prompt" type="button" hidden></button>
       <input class="songs-file" type="file" accept=".osz,.zip" multiple hidden>
       <div class="songs-list"></div>
@@ -113,6 +117,7 @@ export class LevelSelect {
     on('.songs-search', () => this.search(this.query === null ? '' : null));
     on('.songs-prompt', () => (this.query === null ? this.open(ModsScreen) : this.search(null)));
     on('.songs-pinned', () => this.revealPinned());
+    on('.songs-more', () => this.getMaps());
     input.addEventListener(
       'change',
       () => {
@@ -151,7 +156,7 @@ export class LevelSelect {
     this.query = null;
     this.doomed = null;
     if (!this.importing) this.message = '';
-    this.catalog = sections(imported());
+    this.catalog = sections(builtin(), imported());
     this.build();
     this.printAt = performance.now() + MENU.enterSeconds * 1000;
     this.scroll = this.goal = 0;
@@ -173,17 +178,23 @@ export class LevelSelect {
     void this.refresh();
   }
 
-  /** Read the imported songs again, and rebuild the list if they have changed. */
+  /** Read the songs again, and rebuild the list if they have changed. */
   private async refresh(): Promise<void> {
-    const stored = await loadImported();
+    const [shipped, stored] = await Promise.all([loadBuiltin(), loadImported()]);
     if (!this.root) return;
-    const next = sections(stored);
+    const next = sections(shipped, stored);
     const ids = (all: typeof next) => all.flatMap((section) => section.sets.flatMap((set) => set.charts.map((chart) => chart.id))).join();
     if (ids(next) === ids(this.catalog)) return;
     this.catalog = next;
     this.update();
     this.reveal();
     this.listen();
+  }
+
+  /** Open osu!'s list of mania maps, to download and then import. */
+  private getMaps(): void {
+    window.open(MAPS_URL, '_blank', 'noopener,noreferrer');
+    this.say('download a 4K map, then press [i] to import it');
   }
 
   private async importFiles(files: File[]): Promise<void> {
@@ -226,7 +237,7 @@ export class LevelSelect {
   /** Remove an imported song or one difficulty of it, once asked twice. */
   private async deleteSelected(): Promise<void> {
     const row = this.selectedRow();
-    if (!row || (row.kind !== 'set' && row.kind !== 'chart')) return;
+    if (!row || (row.kind !== 'set' && row.kind !== 'chart') || row.section.id === 'builtin') return;
     if (this.doomed !== row.key) {
       this.doomed = row.key;
       return this.showStatus();
@@ -712,6 +723,10 @@ export class LevelSelect {
       event.stopImmediatePropagation();
       if (!event.repeat) this.open(code === 'KeyO' ? OptionsScreen : ModsScreen);
       return;
+    }
+    if (code === 'KeyG') {
+      event.preventDefault();
+      if (!event.repeat) this.getMaps();
     }
     if (code === 'KeyI') {
       event.preventDefault();

@@ -309,6 +309,10 @@
   top: 9rem;
 }
 
+.songs-back.songs-more {
+  top: 11rem;
+}
+
 /* The heading kept in view while its section scrolls by */
 .songs-pinned {
   position: absolute;

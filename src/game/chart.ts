@@ -50,6 +50,8 @@ export interface Chart {
   kiai?: [number, number][];
   /** The breaks the map lists, likewise. Without a list, long gaps between notes count as breaks. */
   breaks?: [number, number][];
+  /** The license a built-in song's music is shared under, shown with its credits. */
+  license?: string;
   /** True for songs the player added, which they can remove. */
   imported?: boolean;
 }

@@ -80,9 +80,10 @@ export function rowStatus(row: Row): string {
   const { set } = row;
   const chart = row.kind === 'chart' ? row.chart : set.charts[0];
   const mapped = chart.mapper && `mapped by ${chart.mapper}`;
+  const removable = row.section.id !== 'builtin';
   if (row.kind === 'set' && set.charts.length > 1) {
-    return [set.title, set.artist, mapped, `[del] remove all ${set.charts.length}`].filter(Boolean).join(' / ');
+    return [set.title, set.artist, mapped, chart.license, removable && `[del] remove all ${set.charts.length}`].filter(Boolean).join(' / ');
   }
   const about = [`${density(chart).toFixed(1)} notes a second`, `${chart.notes.length} notes`];
-  return [set.artist, credits(chart).version, ...about, mapped, '[del] remove'].filter(Boolean).join(' / ');
+  return [set.artist, credits(chart).version, ...about, mapped, chart.license, removable && '[del] remove'].filter(Boolean).join(' / ');
 }
