@@ -21,12 +21,16 @@ export interface Timer {
 /**
  * The breaks between a song's notes. A map that lists its breaks is taken at its
  * word, so an empty list means none; without a list, long gaps count as breaks.
+ * A long wait for the first note counts either way, as maps never list it.
  */
 export function findRests(notes: { time: number; hold?: { end: number } }[], breaks?: [number, number][]): Rest[] {
   const rests: Rest[] = [];
   /** When everything so far has finished. */
   let busy: number | null = null;
-  for (const { time, hold } of [...notes].sort((a, b) => a.time - b.time)) {
+  const ordered = [...notes].sort((a, b) => a.time - b.time);
+  const first = ordered[0]?.time ?? 0;
+  if (first >= REST.gap) rests.push({ from: 0, next: first, limit: first });
+  for (const { time, hold } of ordered) {
     if (busy !== null && time > busy) {
       if (!breaks) {
         if (time - busy >= REST.gap) rests.push({ from: busy, next: time, limit: time });

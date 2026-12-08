@@ -2,7 +2,7 @@ import type { LineRenderer } from '../lines/LineRenderer';
 import { AutoPlayer } from './AutoPlayer';
 import { beatToSeconds, notePower, tempoMap, type Chart, type Theme } from './chart';
 import { ComboNumeral } from './ComboNumeral';
-import { byPower, COLOR, EFFECTS, HOLD, KIAI, LANE_SHADING, MEASURE, MODIFIERS, NUMERALS, PAUSE, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
+import { byPower, COLOR, EFFECTS, HOLD, KIAI, LANE_SHADING, MEASURE, MODIFIERS, NUMERALS, PAUSE, REST, RESULTS, SCORE, SIZE, TEXT, VIEW } from './effectsConfig';
 import { hitImpulse, holdGlow } from './hitEffects';
 import { HitBursts, PadSpring } from './HitBursts';
 import { HoldEffects, traceRibbon, type HoldView } from './HoldEffects';
@@ -139,6 +139,7 @@ export class RhythmGame {
     this.root.className = 'game';
     this.root.innerHTML = `
       <button class="game-exit" type="button">[esc] back</button>
+      <button class="game-skip" type="button" hidden></button>
       <div class="game-sections" aria-hidden="true"></div>
       <div class="game-progress" data-hud="progress"></div>
       <div class="game-score">
@@ -178,6 +179,14 @@ export class RhythmGame {
     window.addEventListener('resize', this.onResize, { signal });
     // Key releases are not delivered once the window loses focus
     window.addEventListener('blur', this.onBlur, { signal });
+    this.root.querySelector<HTMLButtonElement>('.game-skip')!.addEventListener(
+      'click',
+      (event) => {
+        (event.currentTarget as HTMLButtonElement).blur();
+        this.skipRest();
+      },
+      { signal },
+    );
     window.addEventListener('focus', () => this.inputs.note('window focused', true), { signal });
     document.addEventListener('visibilitychange', () => this.inputs.note(`page ${document.visibilityState}`, true), { signal });
     window.addEventListener('pointerup', this.onPointerUp, { signal });
@@ -289,6 +298,8 @@ export class RhythmGame {
     // A song that opens on a note waits long enough for it to travel the whole field
     const lead = notes.length > 0 ? this.approach() + LEAD_IN_SECONDS - notes[0].time : 0;
     this.player.play(this.buffer, -Math.max(lead, LEAD_IN_SECONDS));
+    // Focus may have gone while the song was loading
+    if (!document.hasFocus()) this.pauseGame();
   }
 
   /** Seconds a note takes to cross the field. */
@@ -497,6 +508,35 @@ export class RhythmGame {
   }
 
   /** Song position as judged and drawn, after the player's calibration. */
+  /** Where skipping the rest under way would land, or null if there isn't enough of one to skip. */
+  private skipTarget(): number | null {
+    if (!this.canPause() || this.countTo !== null) return null;
+    const time = this.songTime(performance.now());
+    const timer = timerAt(this.rests, time, this.approach(), songRate(this.mods));
+    // Not worth offering for the last moment of a rest
+    return timer && timer.until - time > REST.skip + 0.5 ? timer.until - REST.skip : null;
+  }
+
+  private skipRest(): void {
+    const to = this.skipTarget();
+    if (to === null || !this.buffer) return;
+    sfx.play('confirm');
+    this.player.play(this.buffer, to + this.settings.offsetMs / 1000);
+  }
+
+  /** Space skips, unless a lane has been given that key. */
+  private skipKey(): 'Space' | 'Enter' {
+    return this.laneOf('Space') === -1 ? 'Space' : 'Enter';
+  }
+
+  private showSkip(): void {
+    const button = this.root.querySelector<HTMLButtonElement>('.game-skip')!;
+    const offered = this.skipTarget() !== null;
+    button.hidden = !offered;
+    const label = `[${this.skipKey().toLowerCase()}] skip`;
+    if (offered && button.textContent !== label) button.textContent = label;
+  }
+
   private songTime(performanceTime: number): number {
     return this.player.timeAt(performanceTime) - this.settings.offsetMs / 1000;
   }
@@ -550,9 +590,13 @@ export class RhythmGame {
     this.showGrade('good', copied ? 'input log copied' : 'input log is in the console');
   }
 
-  /** Key releases are not delivered to a window without focus, so let go of everything. */
+  /**
+   * Losing focus pauses the song. Key releases are not delivered to a window without focus
+   * either, so let go of everything: pausing first, so that holds are kept for the resume.
+   */
   private onBlur = (): void => {
     this.inputs.note('window lost focus', true);
+    this.pauseGame();
     this.keysDown.clear();
     this.releaseAll();
   };
@@ -891,6 +935,10 @@ export class RhythmGame {
       return this.skipOutro();
     }
     if (this.phase === 'reopening') return;
+    if (event.code === this.skipKey() && this.phase === 'play') {
+      event.preventDefault();
+      return this.skipRest();
+    }
     if (lane === -1 || !this.ready) return;
     event.preventDefault();
     this.press(lane, event.timeStamp);
@@ -1299,6 +1347,7 @@ export class RhythmGame {
     const accent = this.options.chart.theme.accent;
     const view = { tilt: lines.tilt, pivotY: height * (0.5 + HIT_ANCHOR), height };
     const countY = height * TEXT.combo.y;
+    this.showSkip();
     // Over the tails, which are solid and would hide it, but under pads and notes
     const count = this.countTo === null ? 0 : this.countAt(time);
     if (count >= 1 && count <= PAUSE.countFrom) {

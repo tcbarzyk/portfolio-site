@@ -210,6 +210,8 @@ export const PAUSE = {
  * pixels at the reference window.
  */
 export const REST = {
+  /** Skipping a rest lands this many seconds before its timer would have run out. */
+  skip: 2,
   /** Without a map's own list of breaks, a gap between notes this long is one. */
   gap: 5,
   /** The shortest timer worth showing, and the time left clear before the next note appears. */

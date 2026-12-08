@@ -130,6 +130,9 @@ export class LevelSelect {
     window.addEventListener('drop', this.onDrop, { signal });
     window.addEventListener('keydown', this.onKeyDown, { signal });
     window.addEventListener('wheel', this.onWheel, { signal });
+    // No music from a window you have clicked away from
+    window.addEventListener('blur', () => this.preview.stop(), { signal });
+    window.addEventListener('focus', () => this.listen(), { signal });
     window.addEventListener(
       'resize',
       () => {
@@ -536,6 +539,8 @@ export class LevelSelect {
 
   /** Preview the highlighted song. Moving among its difficulties doesn't start it over. */
   private listen(): void {
+    // The list can be rebuilt while the window is away, which mustn't start the music again
+    if (!document.hasFocus()) return this.preview.stop();
     const row = this.selectedRow();
     if (row?.kind === 'set') this.preview.play(row.set.charts[0], row.set.key);
     else if (row?.kind === 'chart') this.preview.play(row.chart, row.set.key);

@@ -42,3 +42,8 @@
 .sound-toggle[aria-pressed='true'] .sound-waves {
   display: inline;
 }
+
+/* The game has its own volume setting, so the switch for the instrument steps out of the way */
+.hero-container.playing .sound-toggle {
+  display: none;
+}
