@@ -20,8 +20,9 @@
       <button class="nav-button" data-section="about" type="button"><kbd>1</kbd><span>About Me</span></button>
       <button class="nav-button" data-section="experience" type="button"><kbd>2</kbd><span>Experience</span></button>
       <button class="nav-button" data-section="projects" type="button"><kbd>3</kbd><span>Projects</span></button>
-      <button class="nav-button" data-section="contact" type="button"><kbd>4</kbd><span>Contact</span></button>
-      <button class="nav-button play-button" id="playButton" type="button"><kbd>5</kbd><span>Play</span></button>
+      <button class="nav-button" data-section="albums" type="button"><kbd>4</kbd><span>Albums</span></button>
+      <button class="nav-button" data-section="contact" type="button"><kbd>5</kbd><span>Contact</span></button>
+      <button class="nav-button play-button" id="playButton" type="button"><kbd>6</kbd><span>Play</span></button>
     </nav>
   </div>
 </div>
@@ -32,6 +33,7 @@
   @import '../styles/experience.css';
   @import '../styles/about.css';
   @import '../styles/contact.css';
+  @import '../styles/albums.css';
   @import '../styles/sound.css';
   @import '../styles/mobile.css';
 </style>
@@ -42,6 +44,7 @@
   import { ExperienceView } from './experienceView';
   import { AboutView } from './aboutView';
   import { ContactView } from './contactView';
+  import { AlbumsView } from './albums/albumsView';
   import { LineSound } from '../lines/sound';
 
   const sound = new LineSound();
@@ -53,10 +56,11 @@
   const navButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-button'));
 
   const lines = new LineRenderer(canvas);
-  type Section = 'about' | 'experience' | 'projects' | 'contact' | 'play';
+  type Page = 'about' | 'experience' | 'projects' | 'albums';
+  type Section = Page | 'contact' | 'play';
 
   /** Which page is open. The card is separate: it can sit over any of them. */
-  let current: 'home' | 'about' | 'experience' | 'projects' = 'home';
+  let current: 'home' | Page = 'home';
   let gameOpen = false;
   /** Opens once the page that is closing has gone. */
   let pending: (() => void) | null = null;
@@ -68,13 +72,15 @@
 
   // Each page has its own address, kept in step as you move around, so links and the
   // back button work. The nav lights the button for whatever is open.
-  const paths: Record<string, string> = { about: '/about', experience: '/experience', projects: '/projects', contact: '/contact' };
-  const names: Record<string, string> = { about: 'About', experience: 'Experience', projects: 'Projects', contact: 'Contact' };
+  const paths: Record<string, string> = { about: '/about', experience: '/experience', projects: '/projects', albums: '/albums', contact: '/contact' };
+  const names: Record<string, string> = { about: 'About', experience: 'Experience', projects: 'Projects', albums: 'Albums', contact: 'Contact' };
   const here = () => location.pathname.replace(/\/+$/, '') || '/';
-  const sectionFor = (path: string): 'home' | 'about' | 'experience' | 'projects' | 'contact' => {
-    const name = path.replace(/^\/|\/+$/g, '');
-    return name in paths ? (name as 'about' | 'experience' | 'projects' | 'contact') : 'home';
+  // An album has an address of its own under /albums, which belongs to the albums page
+  const sectionFor = (path: string): 'home' | Page | 'contact' => {
+    const name = path.replace(/^\/|\/+$/g, '').split('/')[0];
+    return name in paths ? (name as Page | 'contact') : 'home';
   };
+  const within = (path: string, page: string) => path === page || path.startsWith(`${page}/`);
   const refresh = (syncUrl = true) => {
     const active = cardOpen() ? 'contact' : current === 'home' ? null : current;
     navButtons.forEach((button) => {
@@ -83,10 +89,12 @@
       if (on) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     });
-    document.title = active ? `${names[active]} · tcbarzyk.dev` : 'tcbarzyk.dev';
-    if (!syncUrl) return;
     const path = active ? paths[active] : '/';
-    if (here() !== path) history.pushState(active === 'contact' ? { card: true } : {}, '', path);
+    if (syncUrl && !(active === 'albums' ? within(here(), path) : here() === path)) {
+      history.pushState(active === 'contact' ? { card: true } : {}, '', path);
+    }
+    // An open album names itself
+    if (!(active === 'albums' && here() !== path)) document.title = active ? `${names[active]} · tcbarzyk.dev` : 'tcbarzyk.dev';
   };
 
   // Anything but the home page takes the name away and keeps the nav, which is always there
@@ -117,8 +125,9 @@
   const projectsView = new ProjectsView(heroContainer, lines, canvas, leaveView);
   const experienceView = new ExperienceView(heroContainer, lines, canvas, leaveView);
   const aboutView = new AboutView(heroContainer, lines, canvas, leaveView);
+  const albumsView = new AlbumsView(heroContainer, lines, canvas, sound, leaveView);
 
-  const openSection = (section: 'about' | 'experience' | 'projects') => {
+  const openSection = (section: Page) => {
     current = section;
     lastNav = section;
     heroContainer.classList.add('in-view', 'page-open');
@@ -132,12 +141,17 @@
       experienceView.open();
       return;
     }
+    if (section === 'albums') {
+      albumsView.open();
+      return;
+    }
     aboutView.open();
   };
 
   const closeCurrent = () => {
     if (current === 'projects') projectsView.close();
     else if (current === 'experience') experienceView.close();
+    else if (current === 'albums') albumsView.close();
     else aboutView.close();
   };
 
@@ -146,6 +160,7 @@
     projectsView.suspend(on);
     experienceView.suspend(on);
     aboutView.suspend(on);
+    albumsView.suspend(on);
   };
 
   const contactView = new ContactView(heroContainer, lines, () => {
@@ -222,7 +237,7 @@
       return;
     }
     // Between the two stacked pages the lines stay straight and glide across
-    const stacked = { about: aboutView, projects: projectsView, experience: experienceView } as const;
+    const stacked = { about: aboutView, projects: projectsView, experience: experienceView, albums: albumsView } as const;
     if (current in stacked && section in stacked) {
       stacked[current as keyof typeof stacked].close(true);
       current = section as keyof typeof stacked;
@@ -310,9 +325,16 @@
       contactView.close();
       return;
     }
-    if (target === current) return;
+    if (target === current) {
+      if (target === 'albums') albumsView.route(path);
+      return;
+    }
     if (target === 'home') closeCurrent();
-    else goTo(target);
+    else {
+      goTo(target);
+      // Arriving on (or going back to) one album's address opens it once the crate is up
+      if (target === 'albums' && current === 'albums') albumsView.route(path);
+    }
   };
   window.addEventListener('popstate', () => showRoute(here()));
 

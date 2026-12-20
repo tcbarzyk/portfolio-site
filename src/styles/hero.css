@@ -81,7 +81,8 @@
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: clamp(24px, 5vw, 72px);
+  /* Six labels, kept clear of the sound switch in the corner */
+  gap: clamp(18px, 3.4vw, 60px);
 }
 
 .nav-button {
@@ -93,7 +94,7 @@
   background: none;
   border: 0;
   font-family: 'Oxanium', sans-serif;
-  font-size: 21px;
+  font-size: clamp(16px, 1.45vw, 21px);
   font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;

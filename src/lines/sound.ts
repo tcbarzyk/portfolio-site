@@ -28,6 +28,7 @@ const KEYS: Record<string, number> = {
   about: 3, // E flat
   experience: -2, // B flat
   projects: 2, // D
+  albums: -3, // A
 };
 /** The furthest, in steps of the scale, that one note moves from the one before. */
 const LEAP = 3;
@@ -46,6 +47,10 @@ export class LineSound {
   /** The page being played on, which sets the key. */
   page = 'home';
   enabled = false;
+  /** The record's surface noise, while a record is playing, and whether one is. */
+  private crackleSource: AudioBufferSourceNode | null = null;
+  private crackleGain: GainNode | null = null;
+  private crackleWanted = false;
 
   constructor() {
     try {
@@ -64,6 +69,7 @@ export class LineSound {
     }
     // Answer with a note, so you hear that it is on
     if (this.enabled) this.note();
+    this.syncCrackle();
     return this.enabled;
   }
 
@@ -88,6 +94,97 @@ export class LineSound {
     // A thick line is a heavier string: the same wander, an octave down and within the lower notes
     const midi = low ? SCALE[next % LOW_NOTES] - 12 : SCALE[next];
     this.play(midi + (KEYS[this.page] ?? 0), 0, 1);
+  }
+
+  /**
+   * One particular note: `step` counts up the scale and wraps round, so stepping through a
+   * row of things one by one plays a run, the same run every time.
+   */
+  pluckStep(step: number, low = false, level = 0.7): void {
+    if (!this.enabled) return;
+    const at = ((step % SCALE.length) + SCALE.length) % SCALE.length;
+    const midi = low ? SCALE[at % LOW_NOTES] - 12 : SCALE[at];
+    this.play(midi + (KEYS[this.page] ?? 0), 0, level);
+  }
+
+  /** The surface noise of a record: on while one is playing (and sound is on), off otherwise. */
+  crackle(on: boolean): void {
+    this.crackleWanted = on;
+    this.syncCrackle();
+  }
+
+  private syncCrackle(): void {
+    const want = this.crackleWanted && this.enabled;
+    if (want && !this.crackleSource) {
+      // Only ever switched on by a click, so the audio is allowed to start
+      if (!this.context) {
+        this.context = new AudioContext();
+        this.output = this.build(this.context);
+      }
+      const context = this.context;
+      if (context.state === 'suspended') void context.resume();
+      const source = context.createBufferSource();
+      source.buffer = this.surface(context);
+      source.loop = true;
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0, context.currentTime);
+      gain.gain.linearRampToValueAtTime(1, context.currentTime + 0.6);
+      // Straight out, round the echo, which would smear the clicks
+      source.connect(gain).connect(context.destination);
+      source.start();
+      this.crackleSource = source;
+      this.crackleGain = gain;
+    } else if (!want && this.crackleSource && this.context) {
+      const { currentTime } = this.context;
+      const source = this.crackleSource;
+      this.crackleGain!.gain.cancelScheduledValues(currentTime);
+      this.crackleGain!.gain.setValueAtTime(this.crackleGain!.gain.value, currentTime);
+      this.crackleGain!.gain.linearRampToValueAtTime(0, currentTime + 0.4);
+      source.stop(currentTime + 0.45);
+      this.crackleSource = null;
+      this.crackleGain = null;
+    }
+  }
+
+  private surfaceBuffer: AudioBuffer | null = null;
+
+  /**
+   * A few seconds of a record's surface, made up: a low, warm hiss, the odd soft pop, and
+   * now and then a sharper tick of dust. Very quiet; it should be felt more than heard.
+   */
+  private surface(context: AudioContext): AudioBuffer {
+    if (this.surfaceBuffer) return this.surfaceBuffer;
+    const rate = context.sampleRate;
+    const length = Math.floor(rate * 6);
+    const buffer = context.createBuffer(1, length, rate);
+    const data = buffer.getChannelData(0);
+    let hiss = 0;
+    for (let i = 0; i < length; i++) {
+      hiss += (Math.random() * 2 - 1 - hiss) * 0.08;
+      data[i] = hiss * 0.012;
+    }
+    const pops = 70;
+    for (let p = 0; p < pops; p++) {
+      const at = Math.floor(Math.random() * (length - rate * 0.01));
+      const sharp = Math.random() < 0.25;
+      const size = (sharp ? 0.09 : 0.035) * (0.4 + Math.random() * 0.6);
+      const decay = sharp ? 0.0006 : 0.0018;
+      const span = Math.floor(rate * decay * 6);
+      const sign = Math.random() < 0.5 ? -1 : 1;
+      for (let i = 0; i < span; i++) {
+        const t = i / rate;
+        data[at + i] += sign * size * Math.exp(-t / decay) * Math.cos(t * (sharp ? 9000 : 2400));
+      }
+    }
+    // Fade the ends together so the loop doesn't click where it joins
+    const edge = Math.floor(rate * 0.05);
+    for (let i = 0; i < edge; i++) {
+      const k = i / edge;
+      data[i] = data[i] * k + data[length - edge + i] * (1 - k);
+    }
+    this.surfaceBuffer = context.createBuffer(1, length - edge, rate);
+    this.surfaceBuffer.getChannelData(0).set(data.subarray(0, length - edge));
+    return this.surfaceBuffer;
   }
 
   private play(midi: number, delay: number, level: number): void {

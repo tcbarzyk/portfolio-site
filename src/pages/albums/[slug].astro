@@ -1,0 +1,17 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Hero from '../../components/Hero.astro';
+import { reviews } from '../../components/albums/library';
+
+// One address per album, so a review can be linked to on its own. The page itself is the
+// same as every other; it opens the album once it has loaded.
+export function getStaticPaths() {
+	return reviews.map((album) => ({ params: { slug: album.slug }, props: { album } }));
+}
+
+const { album } = Astro.props;
+---
+
+<Layout title={`${album.title} · ${album.artist} · tcbarzyk.dev`}>
+	<Hero/>
+</Layout>
